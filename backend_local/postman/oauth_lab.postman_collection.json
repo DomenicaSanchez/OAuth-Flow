@@ -1,0 +1,213 @@
+{
+  "info": {
+    "name": "OAuth 2.0 Security Lab (EPN)",
+    "_postman_id": "oauth2-lab-collection-epn-2026",
+    "description": "Colección de los 6 flujos OAuth 2.0 + Refresh + Resource Server para practicar contra backend_local/ (:8000 y :8001).",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "Lab 1 — Authorization Code (Confidencial)",
+      "item": [
+        {
+          "name": "1. GET /authorize (Web Client)",
+          "request": {
+            "method": "GET",
+            "url": "{{auth_url}}/authorize?response_type=code&client_id=lab-web-client&redirect_uri={{auth_url}}/callback&scope=profile:read%20products:read&state=state123"
+          }
+        },
+        {
+          "name": "2. POST /token (authorization_code + client_secret)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/x-www-form-urlencoded" }],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                { "key": "grant_type", "value": "authorization_code" },
+                { "key": "client_id", "value": "lab-web-client" },
+                { "key": "client_secret", "value": "lab-web-secret" },
+                { "key": "code", "value": "{{auth_code}}" },
+                { "key": "redirect_uri", "value": "{{auth_url}}/callback" }
+              ]
+            },
+            "url": "{{auth_url}}/token"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Lab 2 — Authorization Code + PKCE",
+      "item": [
+        {
+          "name": "1. GET /authorize (PKCE S256)",
+          "request": {
+            "method": "GET",
+            "url": "{{auth_url}}/authorize?response_type=code&client_id=lab-pkce-client&redirect_uri={{auth_url}}/callback&scope=profile:read%20products:read&state=pkce123&code_challenge={{code_challenge}}&code_challenge_method=S256"
+          }
+        },
+        {
+          "name": "2. POST /token (authorization_code + code_verifier)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/x-www-form-urlencoded" }],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                { "key": "grant_type", "value": "authorization_code" },
+                { "key": "client_id", "value": "lab-pkce-client" },
+                { "key": "code", "value": "{{auth_code}}" },
+                { "key": "redirect_uri", "value": "{{auth_url}}/callback" },
+                { "key": "code_verifier", "value": "{{code_verifier}}" }
+              ]
+            },
+            "url": "{{auth_url}}/token"
+          }
+        },
+        {
+          "name": "3. POST /refresh",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refresh_token\": \"{{refresh_token}}\"\n}"
+            },
+            "url": "{{auth_url}}/refresh"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Lab 3 — Client Credentials (M2M)",
+      "item": [
+        {
+          "name": "POST /token (client_credentials)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/x-www-form-urlencoded" }],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                { "key": "grant_type", "value": "client_credentials" },
+                { "key": "client_id", "value": "lab-m2m-client" },
+                { "key": "client_secret", "value": "lab-m2m-secret" },
+                { "key": "scope", "value": "products:read" }
+              ]
+            },
+            "url": "{{auth_url}}/token"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Lab 4 — Implicit (Deprecated)",
+      "item": [
+        {
+          "name": "GET /authorize (response_type=token)",
+          "request": {
+            "method": "GET",
+            "url": "{{auth_url}}/authorize?response_type=token&client_id=lab-implicit-client&redirect_uri={{auth_url}}/callback&scope=profile:read%20products:read&state=imp123"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Lab 5 — Resource Owner Password (Deprecated)",
+      "item": [
+        {
+          "name": "POST /token (grant_type=password)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/x-www-form-urlencoded" }],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                { "key": "grant_type", "value": "password" },
+                { "key": "client_id", "value": "lab-ropc-client" },
+                { "key": "username", "value": "{{username}}" },
+                { "key": "password", "value": "{{password_hash}}" },
+                { "key": "scope", "value": "profile:read products:read" }
+              ]
+            },
+            "url": "{{auth_url}}/token"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Lab 6 — Device Code (RFC 8628)",
+      "item": [
+        {
+          "name": "1. POST /device/code",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/x-www-form-urlencoded" }],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                { "key": "client_id", "value": "lab-device-client" },
+                { "key": "scope", "value": "profile:read products:read" }
+              ]
+            },
+            "url": "{{auth_url}}/device/code"
+          }
+        },
+        {
+          "name": "2. POST /device (Aprobar user_code)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/x-www-form-urlencoded" }],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                { "key": "user_code", "value": "{{user_code}}" },
+                { "key": "username", "value": "{{username}}" },
+                { "key": "password", "value": "{{password_hash}}" },
+                { "key": "action", "value": "approve" }
+              ]
+            },
+            "url": "{{auth_url}}/device"
+          }
+        },
+        {
+          "name": "3. POST /token (Polling device_code)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/x-www-form-urlencoded" }],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                { "key": "grant_type", "value": "urn:ietf:params:oauth:grant-type:device_code" },
+                { "key": "client_id", "value": "lab-device-client" },
+                { "key": "device_code", "value": "{{device_code}}" }
+              ]
+            },
+            "url": "{{auth_url}}/token"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Resource Server (:8001)",
+      "item": [
+        {
+          "name": "GET /api/profile",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{access_token}}" }],
+            "url": "{{resource_url}}/api/profile"
+          }
+        },
+        {
+          "name": "GET /api/products",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{access_token}}" }],
+            "url": "{{resource_url}}/api/products"
+          }
+        }
+      ]
+    }
+  ]
+}

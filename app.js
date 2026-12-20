@@ -1,104 +1,125 @@
 "use strict";
 
-const AUTH_URL = "http://127.0.0.1:8000";
-const RES_URL = "http://127.0.0.1:8001";
 const STUDENT_STORAGE_KEY = "oauth_lab_student";
 const STATE_STORAGE_KEY = "oauth_lab_state";
 const THEME_STORAGE_KEY = "oauth_lab_theme";
 
+const KNOWN_ROUTES = [
+  "/device/code",
+  "/api/profile",
+  "/api/products",
+  "/authorize",
+  "/callback",
+  "/token",
+  "/refresh",
+  "/device",
+  "/herramientas",
+  "/tools",
+  "/labs",
+];
+
+function detectBasePathAndRoute() {
+  let pathname = window.location.pathname || "/";
+  if (pathname.endsWith("/index.html")) pathname = pathname.slice(0, -"index.html".length);
+  const trimmed = pathname.endsWith("/") && pathname.length > 1 ? pathname.slice(0, -1) : pathname;
+
+  for (const r of KNOWN_ROUTES) {
+    if (trimmed.endsWith(r)) {
+      const base = trimmed.slice(0, trimmed.length - r.length) || "/";
+      const basePath = base.endsWith("/") ? base : `${base}/`;
+      return { basePath, routePath: r };
+    }
+  }
+  const basePath = pathname.endsWith("/") ? pathname : `${pathname}/`;
+  return { basePath, routePath: "/labs" };
+}
+
+const { basePath: BASE_PATH } = detectBasePathAndRoute();
+window.__OAUTH_BASE_PATH__ = BASE_PATH;
+
+const BASE_SUFFIX = BASE_PATH === "/" ? "" : BASE_PATH.replace(/\/$/, "");
+const AUTH_URL = `${window.location.origin}${BASE_SUFFIX}`;
+const RES_URL = AUTH_URL; // Sin :8001 sobre GitHub Pages ni rutas estáticas
+
+function appUrl(target = "") {
+  const clean = String(target || "").replace(/^\/+/, "");
+  if (!clean || clean === "labs") return BASE_PATH;
+  const qIdx = clean.indexOf("?");
+  const hIdx = clean.indexOf("#");
+  const cutCandidates = [qIdx, hIdx].filter((i) => i !== -1);
+  const cut = cutCandidates.length ? Math.min(...cutCandidates) : clean.length;
+  const routePart = clean.slice(0, cut).replace(/\/+$/, "");
+  const rest = clean.slice(cut);
+  return `${BASE_PATH}${routePart}/${rest}`;
+}
+
 const DEFAULT_LABS = () => ({
   lab1: {
     clientId: "lab-web-client",
-    clientSecret: "lab-web-secret",
-    redirectUri: `${AUTH_URL}/callback`,
+    redirectUri: `${AUTH_URL}/callback/`,
     scope: "profile:read products:read",
-    state: randomHex(10),
-    code: "",
-    lastUsedCode: "",
-    accessToken: "",
-    refreshToken: "",
-    tokenType: "",
-    expiresIn: "",
-    grantedScope: "",
+    authReqDone: false,
+    callbackDone: false,
+    tokenDone: false,
+    apiDone: false,
     selectedStep: 1,
   },
   lab2: {
     clientId: "lab-pkce-client",
-    clientSecret: "",
-    redirectUri: `${AUTH_URL}/callback`,
+    redirectUri: `${AUTH_URL}/callback/`,
     scope: "profile:read products:read",
-    state: randomHex(10),
     codeVerifier: "",
     codeChallenge: "",
-    code: "",
-    lastUsedCode: "",
-    accessToken: "",
-    refreshToken: "",
-    tokenType: "",
-    expiresIn: "",
-    grantedScope: "",
+    pkceDone: false,
+    authReqDone: false,
+    callbackDone: false,
+    tokenDone: false,
+    refreshDone: false,
     selectedStep: 1,
   },
   lab3: {
     clientId: "lab-m2m-client",
-    clientSecret: "lab-m2m-secret",
     scope: "products:read",
-    accessToken: "",
-    refreshToken: "",
-    tokenType: "",
-    expiresIn: "",
-    grantedScope: "",
+    tokenDone: false,
+    apiDone: false,
     selectedStep: 1,
   },
   lab4: {
     clientId: "lab-implicit-client",
-    redirectUri: `${AUTH_URL}/callback`,
+    redirectUri: `${AUTH_URL}/callback/`,
     scope: "profile:read products:read",
-    state: randomHex(10),
-    accessToken: "",
-    refreshToken: "",
-    tokenType: "",
-    expiresIn: "",
-    grantedScope: "",
+    authReqDone: false,
+    callbackDone: false,
+    apiDone: false,
     selectedStep: 1,
   },
   lab5: {
     clientId: "lab-ropc-client",
-    username: "",
-    password: "",
     scope: "profile:read products:read",
-    accessToken: "",
-    refreshToken: "",
-    tokenType: "",
-    expiresIn: "",
-    grantedScope: "",
+    tokenDone: false,
+    apiDone: false,
     selectedStep: 1,
   },
   lab6: {
     clientId: "lab-device-client",
     scope: "profile:read products:read",
-    deviceCode: "",
-    userCode: "",
-    verificationUri: "",
-    interval: 5,
-    expiresInDevice: "",
-    accessToken: "",
-    refreshToken: "",
-    tokenType: "",
-    expiresIn: "",
-    grantedScope: "",
+    deviceCodeDone: false,
+    deviceVerifyDone: false,
+    tokenDone: false,
+    apiDone: false,
     selectedStep: 1,
   },
 });
 
 const appState = {
   activeLab: "lab2",
-  labViewMode: "grid", // "grid" | "detail"
-  detailTab: "action", // "action" | "hints" | "security"
+  labViewMode: "grid",
+  detailTab: "action",
   activeTool: "pkce",
   snippetEp: "authorize",
   stepHints: {},
   endpointHints: {},
+  showPostmanBox: false,
   student: { email: "", username: "", passwordHash: "", registered: false },
   labs: DEFAULT_LABS(),
   lastHttpResponse: null,
@@ -107,23 +128,23 @@ const appState = {
 const LAB_DEFS = {
   lab2: {
     title: "Authorization Code + PKCE",
-    badge: { text: "Recomendado · Mi escenario", cls: "badge-green" },
+    badge: { text: "Recomendado · Reto", cls: "badge-green" },
     actors: ["Client (Público)", "Auth Server", "User", "Resource Server"],
     securityNotes: [
       "Usar siempre code_challenge_method=S256 (nunca 'plain').",
-      "Generar code_verifier aleatorio de 43–128 chars y enviarlo solo en POST /token.",
+      "El code_verifier (43–128 chars) se envía únicamente en POST /token.",
       "OAuth 2.1 recomienda PKCE incluso para clientes confidenciales.",
       "Rotar refresh_token en cada llamada a POST /refresh.",
     ],
     debugTips: [
-      "400 invalid_grant: code_verifier no coincide con code_challenge (S256) o el code ya se usó.",
-      "400 en /authorize: se rechaza code_challenge_method=plain; siempre usa S256.",
-      "POST /token canjea code + code_verifier; POST /refresh renueva usando refresh_token.",
+      "invalid_pkce: Base64URL(SHA256(code_verifier)) no coincide con code_challenge.",
+      "400 invalid_grant: el code ya se usó (single-use) o code_verifier es incorrecto.",
+      "POST /token canjea code + code_verifier; POST /refresh usa el refresh_token.",
     ],
     examKeyPoints: [
-      "code_challenge = Base64URL(SHA-256(code_verifier)) sin padding y con método S256.",
+      "code_challenge = Base64URL(SHA-256(code_verifier)) sin padding y método S256.",
       "El code_verifier nunca viaja en GET /authorize; solo en POST /token.",
-      "POST /refresh rota el refresh_token y devuelve un nuevo access_token.",
+      "POST /refresh rota el refresh_token y emite un nuevo access_token.",
     ],
   },
   lab1: {
@@ -131,20 +152,20 @@ const LAB_DEFS = {
     badge: { text: "Confidencial", cls: "badge-blue" },
     actors: ["Client (Backend)", "Auth Server", "User", "Resource Server"],
     securityNotes: [
-      "Usar HTTPS en producción para proteger codes, credenciales y tokens.",
-      "Validar el parámetro state en /callback para mitigar CSRF.",
-      "Proteger client_secret únicamente en el backend (nunca en el navegador).",
-      "Los authorization codes son de vida corta (máx. 10 min) y de un solo uso.",
+      "Usar HTTPS en producción para proteger codes y tokens.",
+      "Validar state en /callback para mitigar CSRF.",
+      "Proteger client_secret solo en el backend.",
+      "Authorization codes de vida corta y un solo uso.",
     ],
     debugTips: [
-      "401 Unauthorized en :8001: falta Authorization: Bearer, expiró o firma inválida.",
-      "400 invalid_grant en /token: code ya usado (single-use) o redirect_uri no coincide.",
-      "POST /token canjea code + client_secret; POST /refresh renueva con refresh_token.",
+      "401 Unauthorized: falta 'Authorization: Bearer <token>', expiró o firma inválida.",
+      "400 invalid_grant: code ya usado o redirect_uri no coincide.",
+      "401 invalid_client: client_secret incorrecto para lab-web-client.",
     ],
     examKeyPoints: [
-      "Usa client_secret solo en el backend (cliente confidencial) al llamar a POST /token.",
+      "Usa client_secret solo en backend al llamar a POST /token.",
       "El authorization_code es de un solo uso; state protege contra CSRF.",
-      "Emite access_token + refresh_token para renovar sesiones.",
+      "Emite access_token + refresh_token.",
     ],
   },
   lab3: {
@@ -152,20 +173,20 @@ const LAB_DEFS = {
     badge: { text: "M2M", cls: "badge-amber" },
     actors: ["Client (M2M)", "Auth Server", "Resource Server"],
     securityNotes: [
-      "Uso exclusivo para clientes confidenciales (backend a backend).",
+      "Solo para clientes confidenciales (backend a backend).",
       "Rotar periódicamente client_secret.",
       "NO involucra usuario final y NO emite refresh_token.",
-      "Aplicar principio de menor privilegio en los scopes.",
+      "Aplicar menor privilegio en los scopes.",
     ],
     debugTips: [
       "403 Forbidden en /api/profile: lab-m2m-client solo tiene scope products:read.",
-      "No hay refresh_token: el cliente pide un nuevo access_token a POST /token cuando expira.",
+      "No hay refresh_token en M2M.",
       "401 invalid_client: client_id o client_secret incorrectos.",
     ],
     examKeyPoints: [
-      "Flujo máquina a máquina (M2M) sin usuario final ni /authorize.",
-      "Nunca emite refresh_token y solo debe usarse en clientes confidenciales.",
-      "Menor privilegio: asignar únicamente los scopes necesarios.",
+      "Flujo máquina a máquina sin usuario ni /authorize.",
+      "Nunca emite refresh_token.",
+      "Menor privilegio asignando únicamente los scopes necesarios.",
     ],
   },
   lab6: {
@@ -173,20 +194,20 @@ const LAB_DEFS = {
     badge: { text: "RFC 8628", cls: "badge-blue" },
     actors: ["Client (TV / CLI)", "Auth Server", "User (Otro dispositivo)"],
     securityNotes: [
-      "Generar user_code corto con alta entropía y sin caracteres ambiguos.",
-      "Aplicar rate limiting al polling respetando interval (slow_down).",
-      "Establecer expiración razonable (ej. 900s / 15 min).",
-      "Mostrar claramente verification_uri completa contra phishing.",
+      "user_code corto con alta entropía y sin caracteres ambiguos.",
+      "Rate limiting al polling respetando interval (slow_down).",
+      "Expiración razonable (ej. 900s).",
+      "Mostrar verification_uri completa contra phishing.",
     ],
     debugTips: [
-      "400 authorization_pending: normal mientras el usuario no apruebe el user_code en /device.",
-      "400 slow_down: hiciste polling antes de cumplir interval (5s).",
-      "400 access_denied / expired_token: el usuario rechazó o expiró el código.",
+      "400 authorization_pending: el usuario aún no aprueba en /device.",
+      "400 slow_down: polling antes de cumplir interval (5s).",
+      "400 access_denied / expired_token: rechazado o expirado.",
     ],
     examKeyPoints: [
-      "Para dispositivos sin navegador o entrada limitada (Smart TV, CLI, IoT).",
-      "Separa el dispositivo (device_code) del navegador donde se aprueba (user_code en /device).",
-      "Respeta interval y usa grant_type=urn:ietf:params:oauth:grant-type:device_code.",
+      "Para dispositivos sin navegador o entrada limitada.",
+      "Separa device_code (polling) de user_code (aprobación en /device).",
+      "Usa grant_type=urn:ietf:params:oauth:grant-type:device_code.",
     ],
   },
   lab4: {
@@ -194,20 +215,20 @@ const LAB_DEFS = {
     badge: { text: "DEPRECATED", cls: "badge-red" },
     actors: ["Client (SPA)", "Auth Server", "User"],
     securityNotes: [
-      "Deprecado en favor de Authorization Code + PKCE y eliminado en OAuth 2.1.",
-      "El access_token queda expuesto en el fragmento # de la URL (historial, Referer).",
-      "No emite refresh_token para limitar el impacto de exposición.",
-      "Vulnerable a inyección de tokens (token substitution).",
+      "Deprecado y eliminado en OAuth 2.1.",
+      "El access_token queda expuesto en el fragmento # de la URL.",
+      "No emite refresh_token.",
+      "Vulnerable a inyección de tokens.",
     ],
     debugTips: [
-      "No hay refresh_token: emitirlo en el fragmento # agravaría el riesgo.",
-      "401 Unauthorized: verifica que copiaste completo el access_token del fragmento #.",
-      "Eliminado en OAuth 2.1; su reemplazo es Authorization Code + PKCE.",
+      "No hay refresh_token en flujo Implicit.",
+      "401 Unauthorized: verifica que copiaste completo el token del fragmento #.",
+      "Su reemplazo es Authorization Code + PKCE.",
     ],
     examKeyPoints: [
-      "Usa response_type=token y devuelve el access_token en el fragmento # de la URL.",
-      "No usa authorization_code ni emite refresh_token.",
-      "Deprecado y eliminado en OAuth 2.1.",
+      "Usa response_type=token y devuelve access_token en el fragmento #.",
+      "No usa code ni emite refresh_token.",
+      "Eliminado en OAuth 2.1.",
     ],
   },
   lab5: {
@@ -215,31 +236,25 @@ const LAB_DEFS = {
     badge: { text: "DEPRECATED", cls: "badge-red" },
     actors: ["User", "Client", "Auth Server"],
     securityNotes: [
-      "Deprecado en favor de Authorization Code + PKCE y eliminado en OAuth 2.1.",
+      "Deprecado y eliminado en OAuth 2.1.",
       "El cliente accede directamente a la contraseña del usuario.",
-      "No soporta MFA interactivo ni SSO/OIDC.",
-      "Solo válido en migraciones legacy específicas.",
+      "No soporta MFA ni SSO/OIDC.",
+      "Solo válido en migraciones legacy.",
     ],
     debugTips: [
       "401 invalid_grant: estudiante no registrado o hash SHA-256 incorrecto.",
-      "401/403 en :8001: verifica el Bearer token y el scope profile:read.",
-      "Si el cliente es comprometido, el atacante roba contraseñas.",
+      "401/403 en /api/profile: revisa 'Bearer <token>' y scope.",
+      "Si comprometen al cliente, roban contraseñas.",
     ],
     examKeyPoints: [
       "Usa grant_type=password enviando username y password directo a POST /token.",
-      "El cliente accede directamente a la contraseña del usuario (alto riesgo).",
-      "Deprecado y eliminado en OAuth 2.1.",
+      "Rompe la delegación de credenciales.",
+      "Eliminado en OAuth 2.1.",
     ],
   },
 };
 
 /* ---------- Utilidades & Persistencia ---------- */
-function randomHex(bytes = 10) {
-  const arr = new Uint8Array(bytes);
-  crypto.getRandomValues(arr);
-  return Array.from(arr, (b) => b.toString(16).padStart(2, "0")).join("");
-}
-
 function generateCodeVerifier(length = 64) {
   const len = Math.max(43, Math.min(128, Number(length) || 64));
   const charset = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~";
@@ -292,12 +307,9 @@ function copyText(text, btn) {
 
 function saveLabState() {
   try {
-    localStorage.setItem(STATE_STORAGE_KEY, JSON.stringify({
-      activeLab: appState.activeLab,
-      labs: appState.labs,
-    }));
+    localStorage.setItem(STATE_STORAGE_KEY, JSON.stringify({ activeLab: appState.activeLab, labs: appState.labs }));
   } catch {
-    // Ignorar errores de almacenamiento
+    // Ignorar
   }
 }
 
@@ -313,17 +325,8 @@ function loadLabState() {
       }
     }
   } catch {
-    // Ignorar estado corrupto
+    // Ignorar
   }
-}
-
-function getLatestToken(field = "accessToken") {
-  const active = appState.labs[appState.activeLab];
-  if (active && active[field]) return active[field];
-  for (const k of ["lab2", "lab1", "lab6", "lab3", "lab5", "lab4"]) {
-    if (appState.labs[k][field]) return appState.labs[k][field];
-  }
-  return "";
 }
 
 /* ---------- Tema Claro / Oscuro ---------- */
@@ -345,8 +348,6 @@ function applyStudentToUi() {
   const { email, username, passwordHash } = appState.student;
   if (email && username) {
     if (lbl) lbl.textContent = `Estudiante: ${username}`;
-    appState.labs.lab5.username = username;
-    appState.labs.lab5.password = passwordHash;
     const shaEmail = document.getElementById("tool-sha-email");
     const shaOut = document.getElementById("tool-sha-output");
     if (shaEmail) shaEmail.value = email;
@@ -442,52 +443,7 @@ function openOAuthModal(title, htmlContent) {
   document.getElementById("oauth-modal").classList.remove("hidden");
 }
 
-/* ---------- Detección automática de basePath + Enrutador real ---------- */
-const KNOWN_ROUTES = [
-  "/device/code",
-  "/api/profile",
-  "/api/products",
-  "/authorize",
-  "/callback",
-  "/token",
-  "/refresh",
-  "/device",
-  "/herramientas",
-  "/tools",
-  "/labs",
-];
-
-function detectBasePathAndRoute() {
-  let pathname = window.location.pathname || "/";
-  if (pathname.endsWith("/index.html")) pathname = pathname.slice(0, -"index.html".length);
-  const trimmed = pathname.endsWith("/") && pathname.length > 1 ? pathname.slice(0, -1) : pathname;
-
-  for (const r of KNOWN_ROUTES) {
-    if (trimmed.endsWith(r)) {
-      const base = trimmed.slice(0, trimmed.length - r.length) || "/";
-      const basePath = base.endsWith("/") ? base : `${base}/`;
-      return { basePath, routePath: r };
-    }
-  }
-  const basePath = pathname.endsWith("/") ? pathname : `${pathname}/`;
-  return { basePath, routePath: "/labs" };
-}
-
-const { basePath: BASE_PATH, routePath: INITIAL_ROUTE } = detectBasePathAndRoute();
-window.__OAUTH_BASE_PATH__ = BASE_PATH;
-
-function appUrl(target = "") {
-  const clean = String(target || "").replace(/^\/+/, "");
-  if (!clean || clean === "labs") return BASE_PATH;
-  const qIdx = clean.indexOf("?");
-  const hIdx = clean.indexOf("#");
-  const cutCandidates = [qIdx, hIdx].filter((i) => i !== -1);
-  const cut = cutCandidates.length ? Math.min(...cutCandidates) : clean.length;
-  const routePart = clean.slice(0, cut).replace(/\/+$/, "");
-  const rest = clean.slice(cut);
-  return `${BASE_PATH}${routePart}/${rest}`;
-}
-
+/* ---------- Enrutador real ---------- */
 function parseCurrentRoute() {
   const { routePath } = detectBasePathAndRoute();
   const fragRaw = (window.location.hash || "").replace(/^#/, "");
@@ -495,7 +451,6 @@ function parseCurrentRoute() {
     path: routePath,
     query: new URLSearchParams(window.location.search),
     fragment: new URLSearchParams(fragRaw),
-    fullRelativeUrl: `${window.location.pathname}${window.location.search}${window.location.hash}`,
   };
 }
 
@@ -531,15 +486,14 @@ function routeApp() {
     return;
   }
 
-  // Vistas de endpoints separados (rutas reales)
   document.querySelector('.nav-tab[data-tab="labs"]')?.classList.add("active");
   epSec.classList.add("active");
 
   if (path === "/authorize") return renderAuthorizePage(query);
   if (path === "/callback") return renderCallbackPage(query, fragment);
   if (path === "/token") return renderTokenPage(query);
-  if (path === "/refresh") return renderRefreshPage(query);
-  if (path === "/device/code") return renderDeviceCodePage(query);
+  if (path === "/refresh") return renderRefreshPage();
+  if (path === "/device/code") return renderDeviceCodePage();
   if (path === "/device") return renderDeviceVerifyPage(query);
   if (path === "/api/profile") return renderResourceApiPage("/api/profile");
   if (path === "/api/products") return renderResourceApiPage("/api/products");
@@ -547,17 +501,18 @@ function routeApp() {
   window.location.replace(appUrl(""));
 }
 
-/* ---------- Helper de barra URL + Panel de Pistas/cURL por Endpoint ---------- */
-function renderEndpointShell({ method, simulatedUrl, newTabUrl, leftHtml, epKey, hints, curlCmd }) {
+/* ---------- Helper de barra URL + Panel de Pistas opcionales + Postman ---------- */
+function renderEndpointShell({ method, simulatedUrl, newTabUrl, leftHtml, epKey, hints, curlCmd, postmanSpec }) {
   const hLvl = appState.endpointHints[epKey] || 0;
-  const hLabel = hLvl === 0 ? "Pista 1" : hLvl === 1 ? "Pista 2" : hLvl === 2 ? "Ver solución" : "Ocultar pista";
+  const hLabel = hLvl === 0 ? "Pista 1" : hLvl === 1 ? "Pista 2" : hLvl === 2 ? "Ver solución" : "Ocultar";
   const mCls = method === "GET" ? "method-get" : "method-post";
+  const pmText = JSON.stringify(postmanSpec, null, 2);
 
   return `
     <div class="lab-detail-header">
       <div class="lab-detail-title">
         <a class="btn btn-secondary btn-sm" href="${escapeHtml(appUrl(""))}">← Volver al Lab</a>
-        <span class="muted text-xs">Ruta real: <code>${escapeHtml(window.location.pathname)}</code></span>
+        <span class="muted text-xs">Modo reto (sin auto-completado)</span>
       </div>
       <a class="btn btn-secondary btn-sm" href="${escapeHtml(newTabUrl)}" target="_blank" rel="noopener">Abrir en nueva pestaña ↗</a>
     </div>
@@ -572,19 +527,35 @@ function renderEndpointShell({ method, simulatedUrl, newTabUrl, leftHtml, epKey,
       <section class="card">${leftHtml}</section>
 
       <aside class="card">
-        <div class="card-head" style="margin-bottom:0.75rem">
-          <div><h3>Pistas y cURL</h3></div>
-        </div>
-        <div class="inline-row">
-          <button class="btn btn-secondary btn-sm" type="button" onclick="advanceEndpointHint('${escapeHtml(epKey)}')">${hLabel}</button>
-        </div>
-        ${hLvl > 0 ? `<div class="hint-panel" style="margin-bottom:1rem">${escapeHtml(hints[hLvl - 1])}</div>` : `<p class="muted text-xs" style="margin-bottom:1rem">Usa las pistas progresivas si te atascas en este endpoint.</p>`}
+        <details>
+          <summary style="cursor:pointer;font-weight:600;font-size:0.9rem">Pistas progresivas (opcional)</summary>
+          <div style="margin-top:0.75rem">
+            <button class="btn btn-secondary btn-sm" type="button" onclick="advanceEndpointHint('${escapeHtml(epKey)}')">${hLabel}</button>
+            ${hLvl > 0 ? `<div class="hint-panel">${escapeHtml(hints[hLvl - 1])}</div>` : ""}
+          </div>
+        </details>
 
-        <div class="field-head">
-          <span class="sub-label" style="margin:0">cURL equivalente</span>
-          <button class="btn-copy" type="button" onclick='copyText(${JSON.stringify(curlCmd)}, this)'>Copiar</button>
-        </div>
-        <pre>${escapeHtml(curlCmd)}</pre>
+        <details style="margin-top:0.85rem">
+          <summary style="cursor:pointer;font-weight:600;font-size:0.9rem">Ver equivalente en Postman</summary>
+          <div style="margin-top:0.75rem">
+            <div class="field-head">
+              <span class="muted text-xs">Apunta a <code>backend_local/</code> (:8000 / :8001)</span>
+              <button class="btn-copy" type="button" onclick='copyText(${JSON.stringify(pmText)}, this)'>Copiar</button>
+            </div>
+            <pre>${escapeHtml(pmText)}</pre>
+          </div>
+        </details>
+
+        <details style="margin-top:0.85rem">
+          <summary style="cursor:pointer;font-weight:600;font-size:0.9rem">Ver cURL equivalente</summary>
+          <div style="margin-top:0.75rem">
+            <div class="field-head">
+              <span class="muted text-xs">Para terminal</span>
+              <button class="btn-copy" type="button" onclick='copyText(${JSON.stringify(curlCmd)}, this)'>Copiar</button>
+            </div>
+            <pre>${escapeHtml(curlCmd)}</pre>
+          </div>
+        </details>
       </aside>
     </div>
   `;
@@ -595,81 +566,80 @@ window.advanceEndpointHint = function (epKey) {
   routeApp();
 };
 
-/* ---------- 1. Vista GET/POST /authorize ---------- */
+/* ---------- 1. Vista GET/POST /authorize (Login vacío, sin auto-relleno) ---------- */
 function renderAuthorizePage(query) {
-  const responseType = query.get("response_type") || "code";
-  const clientId = query.get("client_id") || "lab-pkce-client";
-  const redirectUri = query.get("redirect_uri") || `${AUTH_URL}/callback`;
-  const scope = query.get("scope") || "profile:read products:read";
-  const state = query.get("state") || randomHex(8);
+  const responseType = query.get("response_type") || "";
+  const clientId = query.get("client_id") || "";
+  const redirectUri = query.get("redirect_uri") || "";
+  const scope = query.get("scope") || "";
+  const state = query.get("state") || "";
   const codeChallenge = query.get("code_challenge") || "";
   const codeChallengeMethod = query.get("code_challenge_method") || "";
 
-  const qs = new URLSearchParams({ response_type: responseType, client_id: clientId, redirect_uri: redirectUri, scope, state });
-  if (codeChallenge) {
-    qs.set("code_challenge", codeChallenge);
-    qs.set("code_challenge_method", codeChallengeMethod || "S256");
+  const qs = window.location.search.replace(/^\?/, "");
+  const simUrl = `${AUTH_URL}/authorize/${qs ? `?${qs}` : ""}`;
+
+  let validationErr = "";
+  if (!responseType || !clientId || !redirectUri) {
+    validationErr = "Faltan parámetros obligatorios en la URL (response_type, client_id, redirect_uri).";
+  } else if (clientId === "lab-pkce-client" && (!codeChallenge || codeChallengeMethod !== "S256")) {
+    validationErr = "PKCE inválido: se requiere code_challenge y code_challenge_method=S256 (no 'plain').";
   }
-  const simUrl = `${AUTH_URL}/authorize?${qs.toString()}`;
-  const curlCmd = `curl -i -G "${AUTH_URL}/authorize" \\\n  --data-urlencode "response_type=${responseType}" \\\n  --data-urlencode "client_id=${clientId}" \\\n  --data-urlencode "redirect_uri=${redirectUri}" \\\n  --data-urlencode "scope=${scope}" \\\n  --data-urlencode "state=${state}"${codeChallenge ? ` \\\n  --data-urlencode "code_challenge=${codeChallenge}" \\\n  --data-urlencode "code_challenge_method=S256"` : ""}`;
 
   const leftHtml = `
     <div class="card-head">
       <div>
         <h2>Authorization Server — /authorize</h2>
-        <p class="muted">Inicia sesión para autorizar al cliente <code>${escapeHtml(clientId)}</code>.</p>
+        <p class="muted">Autentícate manualmente con tu usuario y hash SHA-256.</p>
       </div>
       <span class="badge ${responseType === "token" ? "badge-red" : codeChallenge ? "badge-green" : "badge-blue"}">
-        ${responseType === "token" ? "Implicit (token)" : codeChallenge ? "PKCE S256" : "Auth Code"}
+        ${escapeHtml(responseType || "sin response_type")}
       </span>
     </div>
     <div class="modal-meta">
-      <div><strong>Scopes:</strong> <code>${escapeHtml(scope)}</code> · <strong>State:</strong> <code>${escapeHtml(state)}</code></div>
-      ${codeChallenge ? `<div><strong>code_challenge:</strong> <code>${escapeHtml(codeChallenge)}</code></div>` : ""}
+      <div><strong>client_id:</strong> <code>${escapeHtml(clientId || "—")}</code> · <strong>scope:</strong> <code>${escapeHtml(scope || "—")}</code></div>
+      <div><strong>state:</strong> <code>${escapeHtml(state || "—")}</code> ${codeChallenge ? `· <strong>method:</strong> <code>${escapeHtml(codeChallengeMethod)}</code>` : ""}</div>
     </div>
-    ${!appState.student.email ? `<div class="modal-alert modal-alert-err">Primero configura tu estudiante en el botón superior <strong>Configurar estudiante</strong>.</div>` : ""}
+    ${validationErr ? `<div class="modal-alert modal-alert-err">${escapeHtml(validationErr)}</div>` : ""}
+    ${!appState.student.email ? `<div class="modal-alert modal-alert-err">Configura primero tu estudiante en el botón superior <strong>Configurar estudiante</strong>.</div>` : ""}
     <div id="ep-auth-fb"></div>
     <label for="ep-auth-user">Usuario o Correo institucional</label>
-    <input id="ep-auth-user" type="text" value="${escapeHtml(appState.student.username)}" placeholder="nombre.apellido" style="margin-bottom:0.75rem" />
+    <input id="ep-auth-user" type="text" value="" placeholder="Escribe tu usuario (parte antes de @)" style="margin-bottom:0.75rem" />
     <label for="ep-auth-pass">Contraseña (hash SHA-256 hex minúsculas)</label>
-    <input id="ep-auth-pass" type="password" placeholder="Pega tu SHA256('DEVSECGR2SW' + email + codigo_unico)" style="margin-bottom:0.5rem" />
-    <div class="inline-row" style="margin-bottom:0.9rem">
-      <button class="btn btn-secondary btn-sm" type="button" onclick="fillAuthPassFromStudent()">Rellenar hash de mi estudiante</button>
-    </div>
-    <button class="btn btn-primary" type="button" onclick="submitEndpointAuthorize('${escapeHtml(qs.toString())}')">
-      ${responseType === "token" ? "Autorizar y redirigir con #access_token" : "Autorizar y redirigir con ?code=..."}
+    <input id="ep-auth-pass" type="password" value="" placeholder="SHA256('DEVSECGR2SW' + email + codigo_unico)" style="margin-bottom:0.9rem" />
+    <button class="btn btn-primary" type="button" ${validationErr ? "disabled" : ""} onclick="submitEndpointAuthorize()">
+      Autorizar y Redirigir a /callback
     </button>
   `;
 
   document.getElementById("tab-endpoint").innerHTML = renderEndpointShell({
     method: "GET",
     simulatedUrl: simUrl,
-    newTabUrl: appUrl(`authorize?${qs.toString()}`),
+    newTabUrl: `${window.location.pathname}${window.location.search}`,
     leftHtml,
     epKey: "authorize",
     hints: [
-      "Pista 1: /authorize recibe response_type, client_id, redirect_uri, scope y state (y code_challenge en PKCE).",
-      "Pista 2: La contraseña es el SHA-256 hex en minúsculas de 'DEVSECGR2SW' + correo + código único.",
-      "Solución: Ingresa tu usuario y hash SHA-256 y pulsa Autorizar; el servidor te redirigirá a callback/.",
+      "Pista 1: El usuario es la parte de tu correo antes de '@'.",
+      "Pista 2: La contraseña es SHA256('DEVSECGR2SW' + email + codigo_unico) en minúsculas (puedes usar Herramientas → Calculadora SHA-256).",
+      "Solución: Ingresa tus credenciales y al acertar serás redirigido a callback/?code=...&state=....",
     ],
-    curlCmd,
+    curlCmd: `curl -i -G "http://127.0.0.1:8000/authorize" \\\n  --data-urlencode "response_type=${responseType || "code"}" \\\n  --data-urlencode "client_id=${clientId || "lab-pkce-client"}" \\\n  --data-urlencode "redirect_uri=http://127.0.0.1:8000/callback" \\\n  --data-urlencode "scope=${scope || "profile:read products:read"}" \\\n  --data-urlencode "state=${state || "demo123"}"`,
+    postmanSpec: {
+      method: "GET",
+      url: `http://127.0.0.1:8000/authorize?${qs}`,
+      headers: {},
+    },
   });
 }
 
-window.fillAuthPassFromStudent = function () {
-  if (!appState.student.passwordHash) return openStudentModal();
-  const el = document.getElementById("ep-auth-pass");
-  if (el) el.value = appState.student.passwordHash;
-};
-
-window.submitEndpointAuthorize = async function (qsStr) {
-  const params = new URLSearchParams(qsStr);
+window.submitEndpointAuthorize = async function () {
+  const params = new URLSearchParams(window.location.search);
   const res = await window.OAuthMockServer.authorizePost({
-    response_type: params.get("response_type"),
-    client_id: params.get("client_id"),
-    redirect_uri: params.get("redirect_uri"),
-    scope: params.get("scope"),
-    state: params.get("state"),
+    response_type: params.get("response_type") || "",
+    client_id: params.get("client_id") || "",
+    redirect_uri: params.get("redirect_uri") || "",
+    scope: params.get("scope") || "",
+    state: params.get("state") || "",
     code_challenge: params.get("code_challenge") || "",
     code_challenge_method: params.get("code_challenge_method") || "",
     username: document.getElementById("ep-auth-user")?.value || "",
@@ -677,30 +647,26 @@ window.submitEndpointAuthorize = async function (qsStr) {
   });
 
   if (!res.ok) {
-    document.getElementById("ep-auth-fb").innerHTML = `<div class="modal-alert modal-alert-err">${escapeHtml(res.body.error_description || res.body.error)}</div>`;
+    document.getElementById("ep-auth-fb").innerHTML = `<div class="modal-alert modal-alert-err">HTTP ${res.status}: ${escapeHtml(res.body.error_description || res.body.error)}</div>`;
     return;
   }
 
   if (params.get("response_type") === "token" && res.body.fragment) {
-    const f = res.body.fragment;
-    const fragQs = new URLSearchParams(f).toString();
-    appState.labs.lab4.accessToken = f.access_token;
-    appState.labs.lab4.tokenType = f.token_type;
-    appState.labs.lab4.expiresIn = f.expires_in;
-    appState.labs.lab4.grantedScope = f.scope;
+    const fragQs = new URLSearchParams(res.body.fragment).toString();
+    appState.labs.lab4.callbackDone = true;
     saveLabState();
     window.location.href = appUrl(`callback#${fragQs}`);
     return;
   }
 
-  const cbQs = new URLSearchParams({ code: res.body.code, state: res.body.state }).toString();
   const labKey = params.get("client_id") === "lab-pkce-client" ? "lab2" : "lab1";
-  appState.labs[labKey].code = res.body.code;
+  appState.labs[labKey].callbackDone = true;
   saveLabState();
+  const cbQs = new URLSearchParams({ code: res.body.code, state: res.body.state }).toString();
   window.location.href = appUrl(`callback?${cbQs}`);
 };
 
-/* ---------- 2. Vista /callback ---------- */
+/* ---------- 2. Vista /callback (NO auto-copia al siguiente paso) ---------- */
 function renderCallbackPage(query, fragment) {
   const fragToken = fragment.get("access_token") || "";
   const code = query.get("code") || "";
@@ -708,44 +674,42 @@ function renderCallbackPage(query, fragment) {
   const isImplicit = Boolean(fragToken);
 
   const simUrl = isImplicit
-    ? `${AUTH_URL}/callback#${fragment.toString()}`
-    : `${AUTH_URL}/callback?${query.toString()}`;
+    ? `${AUTH_URL}/callback/#${fragment.toString()}`
+    : `${AUTH_URL}/callback/${query.toString() ? `?${query.toString()}` : ""}`;
 
   const leftHtml = isImplicit
     ? `
       <div class="card-head">
         <div>
-          <h2>Callback OAuth 2.0 (Fragmento #)</h2>
-          <p class="muted">El <code>access_token</code> llegó en el fragmento de la URL (flujo Implicit).</p>
+          <h2>Callback — Fragmento (#access_token)</h2>
+          <p class="muted">Copia el <code>access_token</code> desde el fragmento y úsalo manualmente en <code>/api/profile</code>.</p>
         </div>
         <span class="badge badge-red">DEPRECATED</span>
       </div>
       <div class="field-group">
-        <div class="field-head"><label>access_token (leído desde #)</label><button class="btn-copy" type="button" onclick='copyText(${JSON.stringify(fragToken)}, this)'>Copiar</button></div>
+        <div class="field-head"><label>access_token (en #)</label><button class="btn-copy" type="button" onclick='copyText(${JSON.stringify(fragToken)}, this)'>Copiar</button></div>
         <textarea rows="3" readonly>${escapeHtml(fragToken)}</textarea>
       </div>
       <div class="modal-meta" style="margin-top:0.75rem">
-        <div><strong>token_type:</strong> <code>${escapeHtml(fragment.get("token_type") || "Bearer")}</code> · <strong>expires_in:</strong> <code>${escapeHtml(fragment.get("expires_in") || "300")}s</code></div>
-        <div><strong>refresh_token:</strong> <code>NO EMITIDO en Implicit</code> · <strong>state:</strong> <code>${escapeHtml(state)}</code></div>
+        <div><strong>refresh_token:</strong> <code>NO EMITIDO</code> · <strong>state:</strong> <code>${escapeHtml(state)}</code></div>
       </div>
       <div class="inline-row" style="margin-top:1rem;margin-bottom:0">
         <a class="btn btn-green btn-sm" href="${escapeHtml(appUrl("api/profile"))}">Ir a GET /api/profile</a>
-        <a class="btn btn-secondary btn-sm" href="${escapeHtml(appUrl("api/profile"))}" target="_blank" rel="noopener">Abrir /api/profile en nueva pestaña ↗</a>
       </div>`
     : `
       <div class="card-head">
         <div>
-          <h2>Callback OAuth 2.0 (Authorization Code)</h2>
-          <p class="muted">Copia el <code>code</code> de la URL y ve a <code>POST /token</code> para canjearlo.</p>
+          <h2>Callback — Authorization Code</h2>
+          <p class="muted">Copia el <code>code</code> y verifica <code>state</code>. Deberás pegarlo manualmente en <code>POST /token</code>.</p>
         </div>
         <span class="badge badge-green">302 Found</span>
       </div>
       <div class="field-group">
-        <div class="field-head"><label>Authorization Code (?code=...)</label><button class="btn-copy" type="button" onclick='copyText(${JSON.stringify(code)}, this)'>Copiar code</button></div>
+        <div class="field-head"><label>code (?code=...)</label><button class="btn-copy" type="button" onclick='copyText(${JSON.stringify(code)}, this)'>Copiar code</button></div>
         <input type="text" value="${escapeHtml(code)}" readonly />
       </div>
       <div class="field-group">
-        <div class="field-head"><label>State (?state=...)</label></div>
+        <div class="field-head"><label>state (?state=...)</label></div>
         <input type="text" value="${escapeHtml(state)}" readonly />
       </div>
       <div class="inline-row" style="margin-top:1rem;margin-bottom:0">
@@ -760,68 +724,75 @@ function renderCallbackPage(query, fragment) {
     leftHtml,
     epKey: "callback",
     hints: [
-      "Pista 1: Observa la barra de URL superior: ahí aparecen los parámetros devueltos por /authorize.",
-      "Pista 2: En Auth Code/PKCE debes validar state y canjear el code (de un solo uso) en POST /token.",
-      "Solución: Copia el code (o access_token en Implicit) y avanza al siguiente endpoint.",
+      "Pista 1: El code solo puede usarse una vez en POST /token.",
+      "Pista 2: Si estás en PKCE, necesitarás el mismo code_verifier del Paso 1.",
+      "Solución: Copia el code y entra a POST /token.",
     ],
     curlCmd: isImplicit
-      ? `# El fragmento (#access_token=...) no se envía al servidor.\n# Usa el token en el Resource Server:\ncurl -s "${RES_URL}/api/profile" -H "Authorization: Bearer ${fragToken}"`
-      : `# Siguiente paso: canjear el code en POST /token\ncurl -s -X POST "${AUTH_URL}/token" \\\n  -d "grant_type=authorization_code" \\\n  -d "code=${code}" \\\n  -d "redirect_uri=${AUTH_URL}/callback" \\\n  -d "client_id=${appState.labs[appState.activeLab]?.clientId || "lab-pkce-client"}"`,
+      ? `curl -i "http://127.0.0.1:8001/api/profile" -H "Authorization: Bearer ${fragToken}"`
+      : `curl -s -X POST "http://127.0.0.1:8000/token" \\\n  -d "grant_type=authorization_code" \\\n  -d "code=${code}" \\\n  -d "redirect_uri=http://127.0.0.1:8000/callback" \\\n  -d "client_id=lab-pkce-client" \\\n  -d "code_verifier=TU_CODE_VERIFIER"`,
+    postmanSpec: {
+      method: "POST",
+      url: "http://127.0.0.1:8000/token",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: isImplicit ? {} : { grant_type: "authorization_code", code, redirect_uri: `${AUTH_URL}/callback/`, client_id: "<client_id>" },
+    },
   });
 }
 
-/* ---------- 3. Vista POST /token (estilo cliente HTTP) ---------- */
-function renderTokenPage(query) {
-  const activeSt = appState.labs[appState.activeLab] || appState.labs.lab2;
-  const grantType = query.get("grant_type") || (appState.activeLab === "lab3" ? "client_credentials" : appState.activeLab === "lab5" ? "password" : appState.activeLab === "lab6" ? "urn:ietf:params:oauth:grant-type:device_code" : "authorization_code");
-  const clientId = query.get("client_id") || activeSt.clientId || "lab-pkce-client";
-  const code = query.get("code") || activeSt.code || "";
-  const verifier = activeSt.codeVerifier || "";
-  const secret = activeSt.clientSecret || "";
-  const devCode = query.get("device_code") || appState.labs.lab6.deviceCode || "";
+/* ---------- 3. Vista POST /token (Campos vacíos estilo Postman) ---------- */
+function renderTokenPage() {
   const resp = appState.lastHttpResponse && appState.lastHttpResponse.ep === "/token" ? appState.lastHttpResponse : null;
 
   const leftHtml = `
     <div class="card-head">
       <div>
         <h2>Cliente HTTP — POST /token</h2>
-        <p class="muted">Confirma o pega los parámetros del body (<code>application/x-www-form-urlencoded</code>).</p>
+        <p class="muted">Completa manualmente los parámetros del body (no se auto-rellenan).</p>
       </div>
     </div>
     <div class="form-grid-3" style="margin-bottom:0.75rem">
       <div>
+        <label for="tok-ct">Content-Type</label>
+        <select id="tok-ct">
+          <option value="application/x-www-form-urlencoded">application/x-www-form-urlencoded</option>
+          <option value="application/json">application/json</option>
+        </select>
+      </div>
+      <div>
         <label for="tok-grant">grant_type</label>
         <select id="tok-grant" onchange="toggleTokenFields()">
-          <option value="authorization_code" ${grantType === "authorization_code" ? "selected" : ""}>authorization_code</option>
-          <option value="client_credentials" ${grantType === "client_credentials" ? "selected" : ""}>client_credentials</option>
-          <option value="password" ${grantType === "password" ? "selected" : ""}>password (ROPC)</option>
-          <option value="urn:ietf:params:oauth:grant-type:device_code" ${grantType === "urn:ietf:params:oauth:grant-type:device_code" ? "selected" : ""}>urn:ietf:params:oauth:grant-type:device_code</option>
+          <option value="authorization_code">authorization_code</option>
+          <option value="client_credentials">client_credentials</option>
+          <option value="password">password (ROPC)</option>
+          <option value="urn:ietf:params:oauth:grant-type:device_code">urn:ietf:params:oauth:grant-type:device_code</option>
         </select>
       </div>
       <div>
         <label for="tok-cid">client_id</label>
-        <input id="tok-cid" type="text" value="${escapeHtml(clientId)}" />
+        <input id="tok-cid" type="text" value="" placeholder="ej. lab-pkce-client" />
       </div>
-      <div>
-        <label for="tok-scope">scope</label>
-        <input id="tok-scope" type="text" value="${escapeHtml(activeSt.scope || "profile:read products:read")}" />
-      </div>
+    </div>
+
+    <div class="form-grid-3" style="margin-bottom:0.75rem">
+      <div><label for="tok-scope">scope (opcional)</label><input id="tok-scope" type="text" value="" placeholder="profile:read products:read" /></div>
+      <div id="tok-wrap-redir"><label for="tok-redir">redirect_uri</label><input id="tok-redir" type="text" value="" placeholder="${escapeHtml(`${AUTH_URL}/callback/`)}" /></div>
     </div>
 
     <div id="tok-fields-authcode" class="form-grid-3" style="margin-bottom:0.75rem">
-      <div><label for="tok-code">code</label><input id="tok-code" type="text" value="${escapeHtml(code)}" placeholder="Pega el authorization code" /></div>
-      <div><label for="tok-verifier">code_verifier (PKCE)</label><input id="tok-verifier" type="text" value="${escapeHtml(verifier)}" placeholder="(solo PKCE)" /></div>
-      <div><label for="tok-secret">client_secret (Confidencial)</label><input id="tok-secret" type="text" value="${escapeHtml(secret)}" placeholder="(solo cliente confidencial)" /></div>
+      <div><label for="tok-code">code</label><input id="tok-code" type="text" value="" placeholder="Pega el code de /callback" /></div>
+      <div><label for="tok-verifier">code_verifier (PKCE)</label><input id="tok-verifier" type="text" value="" placeholder="Tu code_verifier original" /></div>
+      <div><label for="tok-secret">client_secret (Confidencial)</label><input id="tok-secret" type="text" value="" placeholder="Solo si es cliente confidencial" /></div>
     </div>
 
     <div id="tok-fields-ropc" class="form-grid-3 hidden" style="margin-bottom:0.75rem">
-      <div><label for="tok-user">username</label><input id="tok-user" type="text" value="${escapeHtml(appState.student.username)}" /></div>
-      <div><label for="tok-pass">password (SHA-256)</label><input id="tok-pass" type="password" value="${escapeHtml(appState.student.passwordHash)}" /></div>
+      <div><label for="tok-user">username</label><input id="tok-user" type="text" value="" placeholder="nombre.apellido" /></div>
+      <div><label for="tok-pass">password (SHA-256)</label><input id="tok-pass" type="password" value="" placeholder="Hash SHA-256" /></div>
     </div>
 
     <div id="tok-fields-device" class="hidden" style="margin-bottom:0.75rem">
       <label for="tok-devcode">device_code</label>
-      <input id="tok-devcode" type="text" value="${escapeHtml(devCode)}" placeholder="Pega el device_code de POST /device/code" />
+      <input id="tok-devcode" type="text" value="" placeholder="Pega el device_code de /device/code" />
     </div>
 
     <div class="inline-row">
@@ -836,16 +807,22 @@ function renderTokenPage(query) {
 
   document.getElementById("tab-endpoint").innerHTML = renderEndpointShell({
     method: "POST",
-    simulatedUrl: `${AUTH_URL}/token`,
+    simulatedUrl: `${AUTH_URL}/token/`,
     newTabUrl: appUrl("token"),
     leftHtml,
     epKey: "token",
     hints: [
-      "Pista 1: En Auth Code envías code + client_secret; en PKCE envías code + code_verifier (sin client_secret).",
-      "Pista 2: En Device Code, si aún no apruebas en /device verás 400 authorization_pending (o slow_down si consultas en <5s).",
-      "Solución: Selecciona el grant_type correcto, verifica los campos y pulsa 'Enviar POST /token'.",
+      "Pista 1: Para PKCE usa client_id='lab-pkce-client', redirect_uri exacto, code y code_verifier (sin client_secret).",
+      "Pista 2: Para Client Credentials usa client_id='lab-m2m-client' y client_secret='lab-m2m-secret'.",
+      "Solución: Si reutilizas el code o cambias el code_verifier, obtendrás HTTP 400 invalid_grant.",
     ],
-    curlCmd: `curl -s -X POST "${AUTH_URL}/token" \\\n  -H "Content-Type: application/x-www-form-urlencoded" \\\n  -d "grant_type=${grantType}" \\\n  -d "client_id=${clientId}"`,
+    curlCmd: `curl -s -X POST "http://127.0.0.1:8000/token" \\\n  -H "Content-Type: application/x-www-form-urlencoded" \\\n  -d "grant_type=authorization_code" \\\n  -d "client_id=lab-pkce-client" \\\n  -d "code=PEGA_TU_CODE" \\\n  -d "redirect_uri=http://127.0.0.1:8000/callback" \\\n  -d "code_verifier=PEGA_TU_VERIFIER"`,
+    postmanSpec: {
+      method: "POST",
+      url: "http://127.0.0.1:8000/token",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: { grant_type: "authorization_code", client_id: "lab-pkce-client", code: "{{auth_code}}", redirect_uri: "http://127.0.0.1:8000/callback", code_verifier: "{{code_verifier}}" },
+    },
   });
   toggleTokenFields();
 }
@@ -853,6 +830,7 @@ function renderTokenPage(query) {
 window.toggleTokenFields = function () {
   const gt = document.getElementById("tok-grant")?.value;
   document.getElementById("tok-fields-authcode")?.classList.toggle("hidden", gt !== "authorization_code" && gt !== "client_credentials");
+  document.getElementById("tok-wrap-redir")?.classList.toggle("hidden", gt !== "authorization_code");
   document.getElementById("tok-fields-ropc")?.classList.toggle("hidden", gt !== "password");
   document.getElementById("tok-fields-device")?.classList.toggle("hidden", gt !== "urn:ietf:params:oauth:grant-type:device_code");
 };
@@ -864,7 +842,7 @@ window.submitEndpointToken = async function () {
     grant_type: gt,
     client_id: cid,
     scope: document.getElementById("tok-scope").value.trim(),
-    redirect_uri: `${AUTH_URL}/callback`,
+    redirect_uri: document.getElementById("tok-redir")?.value.trim() || "",
     code: document.getElementById("tok-code")?.value.trim() || "",
     code_verifier: document.getElementById("tok-verifier")?.value.trim() || "",
     client_secret: document.getElementById("tok-secret")?.value.trim() || "",
@@ -876,38 +854,30 @@ window.submitEndpointToken = async function () {
   const res = await window.OAuthMockServer.tokenPost(payload);
   appState.lastHttpResponse = { ep: "/token", ...res };
   if (res.ok) {
-    const st = appState.labs[appState.activeLab];
-    if (st) {
-      st.accessToken = res.body.access_token || "";
-      st.refreshToken = res.body.refresh_token || "";
-      st.tokenType = res.body.token_type || "Bearer";
-      st.expiresIn = res.body.expires_in ?? "";
-      st.grantedScope = res.body.scope || "";
-      if (payload.code) st.lastUsedCode = payload.code;
-      saveLabState();
-    }
+    if (cid === "lab-pkce-client") appState.labs.lab2.tokenDone = true;
+    else if (cid === "lab-web-client") appState.labs.lab1.tokenDone = true;
+    else if (cid === "lab-m2m-client") appState.labs.lab3.tokenDone = true;
+    else if (cid === "lab-ropc-client") appState.labs.lab5.tokenDone = true;
+    else if (cid === "lab-device-client") appState.labs.lab6.tokenDone = true;
+    saveLabState();
   }
   routeApp();
 };
 
-/* ---------- 4. Vista POST /refresh ---------- */
+/* ---------- 4. Vista POST /refresh (Campo vacío) ---------- */
 function renderRefreshPage() {
-  const refTok = getLatestToken("refreshToken");
   const resp = appState.lastHttpResponse && appState.lastHttpResponse.ep === "/refresh" ? appState.lastHttpResponse : null;
 
   const leftHtml = `
     <div class="card-head">
       <div>
         <h2>Cliente HTTP — POST /refresh</h2>
-        <p class="muted">Renueva el <code>access_token</code> enviando un <code>refresh_token</code> válido (con rotación).</p>
+        <p class="muted">Pega manualmente el <code>refresh_token</code> (no el <code>access_token</code>).</p>
       </div>
     </div>
     <div class="field-group">
-      <div class="field-head">
-        <label for="ref-tok-input">refresh_token</label>
-        <button class="btn btn-secondary btn-sm" type="button" onclick="pasteLatestToken('ref-tok-input', 'refreshToken')">Pegar último refresh_token</button>
-      </div>
-      <textarea id="ref-tok-input" rows="3" placeholder="Pega el refresh_token obtenido en POST /token">${escapeHtml(refTok)}</textarea>
+      <label for="ref-tok-input">refresh_token</label>
+      <textarea id="ref-tok-input" rows="3" placeholder="Pega aquí el refresh_token obtenido en POST /token"></textarea>
     </div>
     <div class="inline-row" style="margin-top:0.85rem">
       <button class="btn btn-primary" type="button" onclick="submitEndpointRefresh()">Enviar POST /refresh</button>
@@ -919,16 +889,22 @@ function renderRefreshPage() {
 
   document.getElementById("tab-endpoint").innerHTML = renderEndpointShell({
     method: "POST",
-    simulatedUrl: `${AUTH_URL}/refresh`,
+    simulatedUrl: `${AUTH_URL}/refresh/`,
     newTabUrl: appUrl("refresh"),
     leftHtml,
     epKey: "refresh",
     hints: [
-      "Pista 1: POST /refresh solo funciona con refresh_token emitidos en Auth Code, PKCE, ROPC o Device Code.",
-      "Pista 2: Al usarse, el refresh_token anterior se revoca (rotación) y se emite uno nuevo.",
-      "Solución: Pega tu refresh_token y pulsa 'Enviar POST /refresh'; si reutilizas el viejo, devolverá 401.",
+      "Pista 1: Solo los refresh_token emitidos por Auth Code, PKCE, ROPC o Device Code son válidos.",
+      "Pista 2: Al usarse, el refresh_token anterior se revoca (rotación) y se devuelve uno nuevo.",
+      "Solución: Pega tu refresh_token; si envías un access_token o uno ya rotado, devolverá error.",
     ],
-    curlCmd: `curl -s -X POST "${AUTH_URL}/refresh" \\\n  -H "Content-Type: application/json" \\\n  -d '{"refresh_token": "${refTok || "REFRESH_TOKEN"}"}'`,
+    curlCmd: `curl -s -X POST "http://127.0.0.1:8000/refresh" \\\n  -H "Content-Type: application/json" \\\n  -d '{"refresh_token": "PEGA_TU_REFRESH_TOKEN"}'`,
+    postmanSpec: {
+      method: "POST",
+      url: "http://127.0.0.1:8000/refresh",
+      headers: { "Content-Type": "application/json" },
+      body: { refresh_token: "{{refresh_token}}" },
+    },
   });
 }
 
@@ -936,10 +912,8 @@ window.submitEndpointRefresh = async function () {
   const tok = document.getElementById("ref-tok-input").value.trim();
   const res = await window.OAuthMockServer.refreshPost({ refresh_token: tok });
   appState.lastHttpResponse = { ep: "/refresh", ...res };
-  if (res.ok && appState.labs[appState.activeLab]) {
-    appState.labs[appState.activeLab].accessToken = res.body.access_token;
-    appState.labs[appState.activeLab].refreshToken = res.body.refresh_token;
-    appState.labs[appState.activeLab].expiresIn = res.body.expires_in;
+  if (res.ok) {
+    appState.labs.lab2.refreshDone = true;
     saveLabState();
   }
   routeApp();
@@ -947,39 +921,44 @@ window.submitEndpointRefresh = async function () {
 
 /* ---------- 5. Vistas Device Code (/device/code y /device) ---------- */
 function renderDeviceCodePage() {
-  const st = appState.labs.lab6;
   const resp = appState.lastHttpResponse && appState.lastHttpResponse.ep === "/device/code" ? appState.lastHttpResponse : null;
   const leftHtml = `
     <div class="card-head">
       <div>
         <h2>Device Authorization — POST /device/code</h2>
-        <p class="muted">Paso 1 de RFC 8628: el dispositivo solicita <code>device_code</code> y <code>user_code</code>.</p>
+        <p class="muted">Ingresa <code>client_id</code> y <code>scope</code> para solicitar <code>device_code</code> y <code>user_code</code>.</p>
       </div>
     </div>
     <div class="form-grid-3" style="margin-bottom:0.85rem">
-      <div><label for="dc-cid">client_id</label><input id="dc-cid" type="text" value="lab-device-client" /></div>
-      <div><label for="dc-scope">scope</label><input id="dc-scope" type="text" value="${escapeHtml(st.scope)}" /></div>
+      <div><label for="dc-cid">client_id</label><input id="dc-cid" type="text" value="" placeholder="lab-device-client" /></div>
+      <div><label for="dc-scope">scope</label><input id="dc-scope" type="text" value="" placeholder="profile:read products:read" /></div>
     </div>
     <div class="inline-row">
       <button class="btn btn-primary" type="button" onclick="submitEndpointDeviceCode()">Enviar POST /device/code</button>
-      ${st.userCode ? `<a class="btn btn-secondary btn-sm" href="${escapeHtml(appUrl(`device?user_code=${st.userCode}`))}" target="_blank" rel="noopener">Abrir /device en nueva pestaña ↗</a>` : ""}
-      ${st.deviceCode ? `<a class="btn btn-secondary btn-sm" href="${escapeHtml(appUrl(`token?grant_type=urn:ietf:params:oauth:grant-type:device_code&device_code=${st.deviceCode}`))}">Ir a Polling (POST /token)</a>` : ""}
+      <a class="btn btn-secondary btn-sm" href="${escapeHtml(appUrl("device"))}" target="_blank" rel="noopener">Abrir /device en nueva pestaña ↗</a>
+      <a class="btn btn-secondary btn-sm" href="${escapeHtml(appUrl("token"))}">Ir a Polling (POST /token)</a>
     </div>
     ${resp ? renderRawHttpResponse(resp) : ""}
   `;
 
   document.getElementById("tab-endpoint").innerHTML = renderEndpointShell({
     method: "POST",
-    simulatedUrl: `${AUTH_URL}/device/code`,
+    simulatedUrl: `${AUTH_URL}/device/code/`,
     newTabUrl: appUrl("device/code"),
     leftHtml,
     epKey: "device_code",
     hints: [
-      "Pista 1: El dispositivo sin navegador pide un par device_code / user_code.",
-      "Pista 2: Primero prueba hacer polling en POST /token antes de aprobar en /device para ver authorization_pending.",
-      "Solución: Ejecuta POST /device/code, abre /device en otra pestaña para aprobar el user_code y luego haz polling.",
+      "Pista 1: Usa client_id='lab-device-client' y scope='profile:read products:read'.",
+      "Pista 2: Copia el user_code para aprobarlo en /device y el device_code para hacer polling en /token.",
+      "Solución: Prueba hacer polling en POST /token antes de aprobar para observar 400 authorization_pending.",
     ],
-    curlCmd: `curl -s -X POST "${AUTH_URL}/device/code" \\\n  -d "client_id=lab-device-client" -d "scope=${st.scope}"`,
+    curlCmd: `curl -s -X POST "http://127.0.0.1:8000/device/code" \\\n  -d "client_id=lab-device-client" -d "scope=profile:read products:read"`,
+    postmanSpec: {
+      method: "POST",
+      url: "http://127.0.0.1:8000/device/code",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: { client_id: "lab-device-client", scope: "profile:read products:read" },
+    },
   });
 }
 
@@ -990,50 +969,53 @@ window.submitEndpointDeviceCode = function () {
   });
   appState.lastHttpResponse = { ep: "/device/code", ...res };
   if (res.ok) {
-    appState.labs.lab6.deviceCode = res.body.device_code;
-    appState.labs.lab6.userCode = res.body.user_code;
-    appState.labs.lab6.verificationUri = res.body.verification_uri;
-    appState.labs.lab6.interval = res.body.interval;
+    appState.labs.lab6.deviceCodeDone = true;
     saveLabState();
   }
   routeApp();
 };
 
 function renderDeviceVerifyPage(query) {
-  const userCode = query.get("user_code") || appState.labs.lab6.userCode || "";
+  const userCode = query.get("user_code") || "";
   const leftHtml = `
     <div class="card-head">
       <div>
         <h2>Verificación de Dispositivo — /device</h2>
-        <p class="muted">Ingresa el <code>user_code</code> mostrado en el dispositivo y autentícate.</p>
+        <p class="muted">Ingresa el <code>user_code</code> y tus credenciales manualmente.</p>
       </div>
     </div>
     <div id="ep-dev-fb"></div>
     <label for="ep-dev-code">user_code</label>
     <input id="ep-dev-code" type="text" value="${escapeHtml(userCode)}" placeholder="XXXX-XXXX" style="margin-bottom:0.7rem;text-transform:uppercase" />
     <label for="ep-dev-user">Usuario o Correo</label>
-    <input id="ep-dev-user" type="text" value="${escapeHtml(appState.student.username)}" style="margin-bottom:0.7rem" />
+    <input id="ep-dev-user" type="text" value="" placeholder="nombre.apellido" style="margin-bottom:0.7rem" />
     <label for="ep-dev-pass">Contraseña (SHA-256 hex minúsculas)</label>
-    <input id="ep-dev-pass" type="password" value="${escapeHtml(appState.student.passwordHash)}" style="margin-bottom:0.9rem" />
+    <input id="ep-dev-pass" type="password" value="" placeholder="Hash SHA-256" style="margin-bottom:0.9rem" />
     <div class="inline-row" style="margin-bottom:0">
       <button class="btn btn-green" type="button" onclick="submitEndpointDeviceVerify('approve')">Autorizar dispositivo</button>
       <button class="btn btn-danger" type="button" onclick="submitEndpointDeviceVerify('deny')">Rechazar</button>
-      <a class="btn btn-secondary btn-sm" href="${escapeHtml(appUrl("token?grant_type=urn:ietf:params:oauth:grant-type:device_code"))}">Ir a Polling (/token)</a>
+      <a class="btn btn-secondary btn-sm" href="${escapeHtml(appUrl("token"))}">Ir a Polling (/token)</a>
     </div>
   `;
 
   document.getElementById("tab-endpoint").innerHTML = renderEndpointShell({
     method: "POST",
-    simulatedUrl: `${AUTH_URL}/device${userCode ? `?user_code=${userCode}` : ""}`,
+    simulatedUrl: `${AUTH_URL}/device/${userCode ? `?user_code=${userCode}` : ""}`,
     newTabUrl: appUrl(`device${userCode ? `?user_code=${userCode}` : ""}`),
     leftHtml,
     epKey: "device",
     hints: [
-      "Pista 1: Esta vista simula el navegador del usuario (por ejemplo su celular) autorizando una Smart TV o CLI.",
-      "Pista 2: Si pulsas Rechazar, el polling devolverá error access_denied.",
-      "Solución: Verifica el user_code, autentícate y pulsa 'Autorizar dispositivo'.",
+      "Pista 1: Ingresa el user_code exacto devuelto por POST /device/code.",
+      "Pista 2: Autentícate con el estudiante configurado en el botón superior.",
+      "Solución: Pulsa 'Autorizar dispositivo' y luego vuelve a POST /token para completar el polling.",
     ],
-    curlCmd: `curl -s -X POST "${AUTH_URL}/device" \\\n  -d "user_code=${userCode || "ABCD-1234"}" \\\n  -d "username=${appState.student.username || "usuario"}" \\\n  -d "password=${appState.student.passwordHash || "HASH_SHA256"}" \\\n  -d "action=approve"`,
+    curlCmd: `curl -s -X POST "http://127.0.0.1:8000/device" \\\n  -d "user_code=XXXX-XXXX" -d "username=usuario" -d "password=HASH_SHA256" -d "action=approve"`,
+    postmanSpec: {
+      method: "POST",
+      url: "http://127.0.0.1:8000/device",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: { user_code: "{{user_code}}", username: "{{username}}", password: "{{password_hash}}", action: "approve" },
+    },
   });
 }
 
@@ -1045,30 +1027,30 @@ window.submitEndpointDeviceVerify = function (action) {
     action,
   });
   const fb = document.getElementById("ep-dev-fb");
+  if (res.ok && action === "approve") {
+    appState.labs.lab6.deviceVerifyDone = true;
+    saveLabState();
+  }
   fb.innerHTML = res.ok
     ? `<div class="modal-alert ${action === "approve" ? "modal-alert-ok" : "modal-alert-err"}">${escapeHtml(res.body.message)}</div>`
-    : `<div class="modal-alert modal-alert-err">${escapeHtml(res.body.detail)}</div>`;
+    : `<div class="modal-alert modal-alert-err">HTTP ${res.status}: ${escapeHtml(res.body.detail)}</div>`;
 };
 
 /* ---------- 6. Vistas Resource Server (/api/profile y /api/products) ---------- */
 function renderResourceApiPage(path) {
   const reqScope = path.includes("profile") ? "profile:read" : "products:read";
-  const latest = getLatestToken("accessToken");
   const resp = appState.lastHttpResponse && appState.lastHttpResponse.ep === path ? appState.lastHttpResponse : null;
 
   const leftHtml = `
     <div class="card-head">
       <div>
         <h2>Resource Server — GET ${escapeHtml(path)}</h2>
-        <p class="muted">Requiere header <code>Authorization: Bearer &lt;access_token&gt;</code> y scope <code>${reqScope}</code>.</p>
+        <p class="muted">Requiere header completo <code>Authorization: Bearer &lt;access_token&gt;</code> y scope <code>${reqScope}</code>.</p>
       </div>
     </div>
     <div class="field-group">
-      <div class="field-head">
-        <label for="api-bearer-input">Header Authorization (Bearer)</label>
-        <button class="btn btn-secondary btn-sm" type="button" onclick="pasteLatestToken('api-bearer-input', 'accessToken')">Pegar último access_token</button>
-      </div>
-      <textarea id="api-bearer-input" rows="3" placeholder="Pega aquí tu access_token (o déjalo vacío para probar 401)">${escapeHtml(latest)}</textarea>
+      <label for="api-auth-header">Header Authorization</label>
+      <textarea id="api-auth-header" rows="3" placeholder="Bearer eyJhbGciOiJIUzI1NiIs..."></textarea>
     </div>
     <div class="inline-row" style="margin-top:0.85rem">
       <button class="btn btn-green" type="button" onclick="submitResourceApi('${path}')">Enviar GET ${escapeHtml(path)}</button>
@@ -1079,31 +1061,35 @@ function renderResourceApiPage(path) {
 
   document.getElementById("tab-endpoint").innerHTML = renderEndpointShell({
     method: "GET",
-    simulatedUrl: `${RES_URL}${path}`,
+    simulatedUrl: `${RES_URL}${path}/`,
     newTabUrl: appUrl(path.replace(/^\//, "")),
     leftHtml,
     epKey: path,
     hints: [
-      `Pista 1: ${path} exige scope '${reqScope}'. Si usas un token de Client Credentials (solo products:read) en /api/profile, recibirás 403 Forbidden.`,
-      "Pista 2: Si dejas el token vacío o lo alteras, recibirás 401 Unauthorized.",
-      "Solución: Pega un access_token vigente con el scope adecuado y pulsa Enviar GET.",
+      `Pista 1: Escribe literalmente 'Bearer ' seguido de tu access_token (sin comillas).`,
+      `Pista 2: ${path} exige scope '${reqScope}'. Un token de Client Credentials en /api/profile devuelve 403.`,
+      "Solución: Si falta 'Bearer ', el token está alterado o expiró, devolverá 401 Unauthorized.",
     ],
-    curlCmd: `curl -i "${RES_URL}${path}" \\\n  -H "Authorization: Bearer ${latest || "ACCESS_TOKEN"}"`,
+    curlCmd: `curl -i "http://127.0.0.1:8001${path}" \\\n  -H "Authorization: Bearer PEGA_TU_ACCESS_TOKEN"`,
+    postmanSpec: {
+      method: "GET",
+      url: `http://127.0.0.1:8001${path}`,
+      headers: { Authorization: "Bearer {{access_token}}" },
+    },
   });
 }
 
-window.pasteLatestToken = function (inputId, field) {
-  const val = getLatestToken(field);
-  if (!val) return alert("Aún no hay un token guardado en esta sesión.");
-  const el = document.getElementById(inputId);
-  if (el) el.value = val;
-};
-
 window.submitResourceApi = async function (path) {
-  const tok = document.getElementById("api-bearer-input").value.trim();
-  const headers = tok ? { Authorization: `Bearer ${tok}` } : {};
+  const headerVal = document.getElementById("api-auth-header").value.trim();
+  const headers = headerVal ? { Authorization: headerVal } : {};
   const res = await window.OAuthMockServer.resourceApiGet(path, headers);
   appState.lastHttpResponse = { ep: path, ...res };
+  if (res.ok) {
+    ["lab1", "lab3", "lab4", "lab5", "lab6"].forEach((k) => {
+      if (appState.labs[k]) appState.labs[k].apiDone = true;
+    });
+    saveLabState();
+  }
   routeApp();
 };
 
@@ -1122,193 +1108,236 @@ function renderRawHttpResponse(resp) {
     </div>`;
 }
 
-/* ---------- Vista detalle de cada Lab (con enlaces a endpoints separados) ---------- */
+/* ---------- Retos por Lab (Pasos bloqueados hasta resolver) ---------- */
 function getLabSteps(labId) {
   const st = appState.labs[labId];
+
   if (labId === "lab2") {
-    const authQs = new URLSearchParams({
-      response_type: "code", client_id: st.clientId, redirect_uri: st.redirectUri,
-      scope: st.scope, state: st.state, code_challenge: st.codeChallenge || "", code_challenge_method: "S256",
-    }).toString();
     return [
       {
-        num: 1, title: "Generar Par PKCE (S256)", dir: "req", arrow: "Client (Local)", method: "LOCAL",
-        endpoint: "Web Crypto SHA-256 + Base64URL",
-        payload: { code_verifier: st.codeVerifier || "(no generado)", code_challenge: st.codeChallenge || "(no generado)" },
-        done: Boolean(st.codeChallenge),
-        actionHtml: `<button class="btn btn-primary btn-sm" type="button" onclick="generateLab2Pkce()">Generar Par PKCE</button>`,
+        num: 1, title: "1. Par PKCE (S256)", dir: "req", arrow: "Client (Local)", method: "CHALLENGE",
+        done: Boolean(st.pkceDone), unlocked: true,
+        renderAction: () => `
+          <p class="muted text-xs" style="margin-top:0">Ingresa un <code>code_verifier</code> (43–128 chars) y su <code>code_challenge</code> S256 (puedes calcularlo en Herramientas → PKCE).</p>
+          <div id="pkce-ch-fb"></div>
+          <label for="ch-pkce-ver">code_verifier</label>
+          <input id="ch-pkce-ver" type="text" value="${escapeHtml(st.codeVerifier)}" placeholder="43–128 caracteres seguros" style="margin-bottom:0.65rem" />
+          <label for="ch-pkce-chal">code_challenge (Base64URL SHA-256)</label>
+          <input id="ch-pkce-chal" type="text" value="${escapeHtml(st.codeChallenge)}" placeholder="Hash S256 sin padding '='" style="margin-bottom:0.8rem" />
+          <button class="btn btn-primary btn-sm" type="button" onclick="validateLab2Pkce()">Validar PKCE</button>`,
+        postman: { note: "Generación local en cliente antes de GET /authorize", code_challenge_method: "S256" },
+        hints: ["code_verifier debe tener entre 43 y 128 caracteres.", "code_challenge = Base64URL(SHA256(code_verifier)) sin '='.", "Usa Herramientas → Generador PKCE para crear el par y pégalo aquí."],
       },
       {
-        num: 2, title: "Authorization Request (GET /authorize)", dir: "req", arrow: "Client → Auth Server", method: "GET",
-        endpoint: `${AUTH_URL}/authorize`,
-        payload: Object.fromEntries(new URLSearchParams(authQs)),
-        done: Boolean(st.code),
-        actionHtml: st.codeChallenge
-          ? `<a class="btn btn-primary btn-sm" href="${escapeHtml(appUrl(`authorize?${authQs}`))}">Ir a GET /authorize</a>
-             <a class="btn btn-secondary btn-sm" href="${escapeHtml(appUrl(`authorize?${authQs}`))}" target="_blank" rel="noopener">Abrir en nueva pestaña ↗</a>`
-          : `<span class="muted text-xs">Genera el par PKCE en el Paso 1 primero.</span>`,
+        num: 2, title: "2. Authorization Request", dir: "req", arrow: "Client → Auth Server", method: "GET /authorize",
+        done: Boolean(st.authReqDone), unlocked: Boolean(st.pkceDone),
+        renderAction: () => `
+          <p class="muted text-xs" style="margin-top:0">Completa los parámetros de la petición. Se rechazará si falta alguno o si usas <code>plain</code>.</p>
+          <div id="authreq-fb"></div>
+          <div class="form-grid-3" style="margin-bottom:0.65rem">
+            <div><label>response_type</label><input id="ar-rt" type="text" placeholder="code" /></div>
+            <div><label>client_id</label><input id="ar-cid" type="text" placeholder="lab-pkce-client" /></div>
+            <div><label>code_challenge_method</label><input id="ar-ccm" type="text" placeholder="S256" /></div>
+          </div>
+          <div class="form-grid-3" style="margin-bottom:0.65rem">
+            <div><label>redirect_uri</label><input id="ar-redir" type="text" placeholder="${escapeHtml(`${AUTH_URL}/callback/`)}" /></div>
+            <div><label>scope</label><input id="ar-scope" type="text" placeholder="profile:read products:read" /></div>
+            <div><label>state</label><input id="ar-state" type="text" placeholder="valor_aleatorio" /></div>
+          </div>
+          <label>code_challenge</label>
+          <input id="ar-cc" type="text" placeholder="Tu code_challenge S256" style="margin-bottom:0.8rem" />
+          <button class="btn btn-primary btn-sm" type="button" onclick="submitChallengeAuthorize('lab2')">Validar y Redirigir a /authorize</button>`,
+        postman: { method: "GET", url: "http://127.0.0.1:8000/authorize?response_type=code&client_id=lab-pkce-client&redirect_uri=http://127.0.0.1:8000/callback&scope=profile:read%20products:read&state=demo123&code_challenge={{code_challenge}}&code_challenge_method=S256" },
+        hints: ["response_type='code', client_id='lab-pkce-client', method='S256'.", "redirect_uri debe coincidir con la ruta /callback/.", "Al validar, serás redirigido a la página real de login /authorize."],
       },
       {
-        num: 3, title: "Callback (?code=...&state=...)", dir: "res", arrow: "Auth Server → Callback", method: "302",
-        endpoint: `${st.redirectUri}?code=${st.code || "..."}&state=${st.state}`,
-        payload: { code: st.code || "(pendiente)", state: st.state },
-        done: Boolean(st.code),
+        num: 3, title: "3. Login & Callback", dir: "res", arrow: "User → /authorize → /callback", method: "302",
+        done: Boolean(st.callbackDone), unlocked: Boolean(st.authReqDone),
+        renderAction: () => `<p class="muted">Completa el login en <code>/authorize</code> y copia tu <code>code</code> en <code>/callback</code>.</p><a class="btn btn-secondary btn-sm" href="${escapeHtml(appUrl("token"))}">Ya tengo mi code → Ir a POST /token</a>`,
+        postman: { note: "El login se realiza en el navegador sobre :8000/authorize" },
+        hints: ["Autentícate con tu usuario y hash SHA-256.", "Copia el code desde la página /callback.", "Pasa al Paso 4 para canjearlo en POST /token."],
       },
       {
-        num: 4, title: "Token Exchange (POST /token)", dir: "req", arrow: "Client → Auth Server", method: "POST",
-        endpoint: `${AUTH_URL}/token`,
-        payload: { grant_type: "authorization_code", client_id: st.clientId, code: st.code || "<CODE>", code_verifier: st.codeVerifier || "<VERIFIER>" },
-        done: Boolean(st.accessToken),
-        actionHtml: `<a class="btn btn-primary btn-sm" href="${escapeHtml(appUrl("token"))}">Ir a POST /token</a> <a class="btn btn-secondary btn-sm" href="${escapeHtml(appUrl("token"))}" target="_blank" rel="noopener">Nueva pestaña ↗</a>`,
+        num: 4, title: "4. Token Exchange (POST /token)", dir: "req", arrow: "Client → Auth Server", method: "POST /token",
+        done: Boolean(st.tokenDone), unlocked: Boolean(st.callbackDone),
+        renderAction: () => `<p class="muted">Abre el cliente HTTP de <code>POST /token</code> y pega tu <code>code</code> y <code>code_verifier</code>.</p><a class="btn btn-primary btn-sm" href="${escapeHtml(appUrl("token"))}">Ir a POST /token</a> <a class="btn btn-secondary btn-sm" href="${escapeHtml(appUrl("token"))}" target="_blank" rel="noopener">Nueva pestaña ↗</a>`,
+        postman: { method: "POST", url: "http://127.0.0.1:8000/token", body: { grant_type: "authorization_code", client_id: "lab-pkce-client", code: "{{auth_code}}", redirect_uri: "http://127.0.0.1:8000/callback", code_verifier: "{{code_verifier}}" } },
+        hints: ["grant_type='authorization_code', client_id='lab-pkce-client'.", "No envíes client_secret; envía code_verifier.", "Si el code ya se usó devolverá 400 invalid_grant."],
       },
       {
-        num: 5, title: "Renovar Token (POST /refresh)", dir: "req", arrow: "Client → Auth Server", method: "POST",
-        endpoint: `${AUTH_URL}/refresh`,
-        payload: { refresh_token: st.refreshToken || "(pendiente)" },
-        done: Boolean(st.refreshToken),
-        actionHtml: `<a class="btn btn-primary btn-sm" href="${escapeHtml(appUrl("refresh"))}">Ir a POST /refresh</a> <a class="btn btn-secondary btn-sm" href="${escapeHtml(appUrl("refresh"))}" target="_blank" rel="noopener">Nueva pestaña ↗</a>`,
+        num: 5, title: "5. Renovar Token (POST /refresh)", dir: "req", arrow: "Client → Auth Server", method: "POST /refresh",
+        done: Boolean(st.refreshDone), unlocked: Boolean(st.tokenDone),
+        renderAction: () => `<p class="muted">Ve a <code>POST /refresh</code> y pega el <code>refresh_token</code> (no el <code>access_token</code>).</p><a class="btn btn-primary btn-sm" href="${escapeHtml(appUrl("refresh"))}">Ir a POST /refresh</a> <a class="btn btn-secondary btn-sm" href="${escapeHtml(appUrl("refresh"))}" target="_blank" rel="noopener">Nueva pestaña ↗</a>`,
+        postman: { method: "POST", url: "http://127.0.0.1:8000/refresh", body: { refresh_token: "{{refresh_token}}" } },
+        hints: ["Solo el refresh_token funciona en /refresh.", "Cada uso rota el refresh_token.", "Luego usa el nuevo access_token en el Paso 6."],
       },
       {
-        num: 6, title: "Consumir Resource Server (:8001)", dir: "req", arrow: "Client → Resource Server", method: "GET",
-        endpoint: `${RES_URL}/api/profile | /api/products`,
-        payload: { access_token: st.accessToken ? `${st.accessToken.slice(0, 28)}...` : "(pendiente)" },
-        done: Boolean(st.accessToken),
-        actionHtml: `<a class="btn btn-green btn-sm" href="${escapeHtml(appUrl("api/profile"))}">GET /api/profile</a> <a class="btn btn-green btn-sm" href="${escapeHtml(appUrl("api/products"))}">GET /api/products</a>`,
+        num: 6, title: "6. Resource Server (/api/profile y /products)", dir: "req", arrow: "Client → Resource Server", method: "GET /api/*",
+        done: false, unlocked: Boolean(st.tokenDone),
+        renderAction: () => `<p class="muted">Ingresa el header <code>Authorization: Bearer &lt;access_token&gt;</code> en cada endpoint.</p><a class="btn btn-green btn-sm" href="${escapeHtml(appUrl("api/profile"))}">GET /api/profile</a> <a class="btn btn-green btn-sm" href="${escapeHtml(appUrl("api/products"))}">GET /api/products</a>`,
+        postman: { method: "GET", url: "http://127.0.0.1:8001/api/profile", headers: { Authorization: "Bearer {{access_token}}" } },
+        hints: ["El header debe iniciar con 'Bearer '.", "/api/profile pide profile:read; /api/products pide products:read.", "Si falta o es inválido, devuelve 401."],
       },
     ];
   }
 
-  if (labId === "lab1") {
-    const authQs = new URLSearchParams({
-      response_type: "code", client_id: st.clientId, redirect_uri: st.redirectUri, scope: st.scope, state: st.state,
-    }).toString();
+  if (labId === "lab1" || labId === "lab4") {
+    const isImp = labId === "lab4";
     return [
       {
-        num: 1, title: "Authorization Request (GET /authorize)", dir: "req", arrow: "Client → Auth Server", method: "GET",
-        endpoint: `${AUTH_URL}/authorize`,
-        payload: Object.fromEntries(new URLSearchParams(authQs)),
-        done: Boolean(st.code),
-        actionHtml: `<a class="btn btn-primary btn-sm" href="${escapeHtml(appUrl(`authorize?${authQs}`))}">Ir a GET /authorize</a> <a class="btn btn-secondary btn-sm" href="${escapeHtml(appUrl(`authorize?${authQs}`))}" target="_blank" rel="noopener">Nueva pestaña ↗</a>`,
+        num: 1, title: "1. Authorization Request", dir: "req", arrow: "Client → Auth Server", method: "GET /authorize",
+        done: Boolean(st.authReqDone), unlocked: true,
+        renderAction: () => `
+          <div id="authreq-fb"></div>
+          <div class="form-grid-3" style="margin-bottom:0.65rem">
+            <div><label>response_type</label><input id="ar-rt" type="text" placeholder="${isImp ? "token" : "code"}" /></div>
+            <div><label>client_id</label><input id="ar-cid" type="text" placeholder="${st.clientId}" /></div>
+            <div><label>state</label><input id="ar-state" type="text" placeholder="estado123" /></div>
+          </div>
+          <div class="form-grid-3" style="margin-bottom:0.8rem">
+            <div><label>redirect_uri</label><input id="ar-redir" type="text" placeholder="${escapeHtml(`${AUTH_URL}/callback/`)}" /></div>
+            <div><label>scope</label><input id="ar-scope" type="text" placeholder="profile:read products:read" /></div>
+          </div>
+          <button class="btn ${isImp ? "btn-danger" : "btn-primary"} btn-sm" type="button" onclick="submitChallengeAuthorize('${labId}')">Validar y Redirigir a /authorize</button>`,
+        postman: { method: "GET", url: `http://127.0.0.1:8000/authorize?response_type=${isImp ? "token" : "code"}&client_id=${st.clientId}&redirect_uri=http://127.0.0.1:8000/callback&scope=profile:read%20products:read&state=demo123` },
+        hints: [`response_type='${isImp ? "token" : "code"}', client_id='${st.clientId}'.`, "Completa redirect_uri, scope y state.", "Al validar, serás redirigido a /authorize."],
       },
       {
-        num: 2, title: "Callback (?code=...&state=...)", dir: "res", arrow: "Auth Server → Callback", method: "302",
-        endpoint: `${st.redirectUri}?code=${st.code || "..."}`,
-        payload: { code: st.code || "(pendiente)", state: st.state },
-        done: Boolean(st.code),
+        num: 2, title: isImp ? "2. Callback (#access_token)" : "2. Token Exchange (POST /token)", dir: isImp ? "res" : "req", arrow: isImp ? "Auth → Browser" : "Client → Auth", method: isImp ? "302" : "POST /token",
+        done: Boolean(isImp ? st.callbackDone : st.tokenDone), unlocked: Boolean(st.authReqDone),
+        renderAction: () => isImp
+          ? `<p class="muted">En Implicit el token llega en el fragmento <code>#access_token=...</code> sin pasar por <code>/token</code>.</p><a class="btn btn-green btn-sm" href="${escapeHtml(appUrl("api/profile"))}">Probar GET /api/profile</a>`
+          : `<p class="muted">Canjea el <code>code</code> enviando <code>client_secret</code> en <code>POST /token</code>.</p><a class="btn btn-primary btn-sm" href="${escapeHtml(appUrl("token"))}">Ir a POST /token</a>`,
+        postman: isImp ? { note: "No usa POST /token" } : { method: "POST", url: "http://127.0.0.1:8000/token", body: { grant_type: "authorization_code", client_id: "lab-web-client", client_secret: "lab-web-secret", code: "{{auth_code}}", redirect_uri: "http://127.0.0.1:8000/callback" } },
+        hints: isImp ? ["No hay refresh_token en Implicit.", "Copia el token desde el fragmento #."] : ["Usa client_secret='lab-web-secret'.", "Copia el code desde /callback."],
       },
       {
-        num: 3, title: "Token Exchange (POST /token)", dir: "req", arrow: "Client → Auth Server", method: "POST",
-        endpoint: `${AUTH_URL}/token`,
-        payload: { grant_type: "authorization_code", client_id: st.clientId, client_secret: st.clientSecret, code: st.code || "<CODE>" },
-        done: Boolean(st.accessToken),
-        actionHtml: `<a class="btn btn-primary btn-sm" href="${escapeHtml(appUrl("token"))}">Ir a POST /token</a> <a class="btn btn-secondary btn-sm" href="${escapeHtml(appUrl("refresh"))}">Ir a POST /refresh</a>`,
-      },
-      {
-        num: 4, title: "Consumir Resource Server (:8001)", dir: "req", arrow: "Client → Resource Server", method: "GET",
-        endpoint: `${RES_URL}/api/profile | /api/products`,
-        payload: { access_token: st.accessToken ? `${st.accessToken.slice(0, 28)}...` : "(pendiente)" },
-        done: Boolean(st.accessToken),
-        actionHtml: `<a class="btn btn-green btn-sm" href="${escapeHtml(appUrl("api/profile"))}">GET /api/profile</a> <a class="btn btn-green btn-sm" href="${escapeHtml(appUrl("api/products"))}">GET /api/products</a>`,
+        num: 3, title: "3. Resource Server", dir: "req", arrow: "Client → Resource Server", method: "GET /api/*",
+        done: Boolean(st.apiDone), unlocked: Boolean(isImp ? st.callbackDone : st.tokenDone),
+        renderAction: () => `<a class="btn btn-green btn-sm" href="${escapeHtml(appUrl("api/profile"))}">GET /api/profile</a> <a class="btn btn-green btn-sm" href="${escapeHtml(appUrl("api/products"))}">GET /api/products</a>`,
+        postman: { method: "GET", url: "http://127.0.0.1:8001/api/profile", headers: { Authorization: "Bearer {{access_token}}" } },
+        hints: ["Usa 'Bearer <access_token>' en Authorization."],
       },
     ];
   }
 
-  if (labId === "lab3") {
+  if (labId === "lab3" || labId === "lab5") {
+    const isM2m = labId === "lab3";
     return [
       {
-        num: 1, title: "Token Request (POST /token)", dir: "req", arrow: "Client → Auth Server", method: "POST",
-        endpoint: `${AUTH_URL}/token`,
-        payload: { grant_type: "client_credentials", client_id: st.clientId, client_secret: st.clientSecret, scope: st.scope },
-        done: Boolean(st.accessToken),
-        actionHtml: `<a class="btn btn-primary btn-sm" href="${escapeHtml(appUrl("token?grant_type=client_credentials"))}">Ir a POST /token</a>`,
+        num: 1, title: isM2m ? "1. Token Request (client_credentials)" : "1. Token Request (password)", dir: "req", arrow: "Client → Auth Server", method: "POST /token",
+        done: Boolean(st.tokenDone), unlocked: true,
+        renderAction: () => `<p class="muted">Abre <code>POST /token</code> y completa manualmente los parámetros de <code>${isM2m ? "client_credentials" : "password"}</code>.</p><a class="btn ${isM2m ? "btn-primary" : "btn-danger"} btn-sm" href="${escapeHtml(appUrl("token"))}">Ir a POST /token</a>`,
+        postman: isM2m
+          ? { method: "POST", url: "http://127.0.0.1:8000/token", body: { grant_type: "client_credentials", client_id: "lab-m2m-client", client_secret: "lab-m2m-secret", scope: "products:read" } }
+          : { method: "POST", url: "http://127.0.0.1:8000/token", body: { grant_type: "password", client_id: "lab-ropc-client", username: "{{username}}", password: "{{password_hash}}", scope: "profile:read products:read" } },
+        hints: isM2m ? ["grant_type='client_credentials', client_id='lab-m2m-client', client_secret='lab-m2m-secret'."] : ["grant_type='password', client_id='lab-ropc-client', username y password SHA-256."],
       },
       {
-        num: 2, title: "Consumir /api/products (:8001)", dir: "req", arrow: "Client → Resource Server", method: "GET",
-        endpoint: `${RES_URL}/api/products`,
-        payload: { scope: "products:read (sin refresh_token)" },
-        done: Boolean(st.accessToken),
-        actionHtml: `<a class="btn btn-green btn-sm" href="${escapeHtml(appUrl("api/products"))}">GET /api/products</a> <a class="btn btn-secondary btn-sm" href="${escapeHtml(appUrl("api/profile"))}">Probar 403 en /api/profile</a>`,
+        num: 2, title: "2. Resource Server", dir: "req", arrow: "Client → Resource Server", method: "GET /api/*",
+        done: Boolean(st.apiDone), unlocked: Boolean(st.tokenDone),
+        renderAction: () => `<a class="btn btn-green btn-sm" href="${escapeHtml(appUrl("api/products"))}">GET /api/products</a> <a class="btn btn-secondary btn-sm" href="${escapeHtml(appUrl("api/profile"))}">GET /api/profile</a>`,
+        postman: { method: "GET", url: "http://127.0.0.1:8001/api/products", headers: { Authorization: "Bearer {{access_token}}" } },
+        hints: isM2m ? ["En M2M /api/profile devuelve 403 Forbidden por falta de scope profile:read."] : ["Usa 'Bearer <access_token>' en /api/profile."],
       },
     ];
   }
 
-  if (labId === "lab4") {
-    const authQs = new URLSearchParams({
-      response_type: "token", client_id: st.clientId, redirect_uri: st.redirectUri, scope: st.scope, state: st.state,
-    }).toString();
-    return [
-      {
-        num: 1, title: "Authorization Request (response_type=token)", dir: "req", arrow: "Client → Auth Server", method: "GET",
-        endpoint: `${AUTH_URL}/authorize`,
-        payload: Object.fromEntries(new URLSearchParams(authQs)),
-        done: Boolean(st.accessToken),
-        actionHtml: `<a class="btn btn-danger btn-sm" href="${escapeHtml(appUrl(`authorize?${authQs}`))}">Ir a GET /authorize (Implicit)</a>`,
-      },
-      {
-        num: 2, title: "Fragmento #access_token en Callback", dir: "res", arrow: "Auth Server → Browser", method: "302",
-        endpoint: `${st.redirectUri}#access_token=...`,
-        payload: { access_token: st.accessToken || "(pendiente)", refresh_token: "NO EMITIDO" },
-        done: Boolean(st.accessToken),
-        actionHtml: `<a class="btn btn-green btn-sm" href="${escapeHtml(appUrl("api/profile"))}">Probar GET /api/profile</a>`,
-      },
-    ];
-  }
-
-  if (labId === "lab5") {
-    return [
-      {
-        num: 1, title: "Enviar credenciales en POST /token", dir: "req", arrow: "User → Client → Auth", method: "POST",
-        endpoint: `${AUTH_URL}/token`,
-        payload: { grant_type: "password", client_id: st.clientId, username: appState.student.username || "<usuario>", scope: st.scope },
-        done: Boolean(st.accessToken),
-        actionHtml: `<a class="btn btn-danger btn-sm" href="${escapeHtml(appUrl("token?grant_type=password"))}">Ir a POST /token (ROPC)</a>`,
-      },
-      {
-        num: 2, title: "Consumir Resource Server (:8001)", dir: "req", arrow: "Client → Resource Server", method: "GET",
-        endpoint: `${RES_URL}/api/profile`,
-        payload: { access_token: st.accessToken ? `${st.accessToken.slice(0, 28)}...` : "(pendiente)" },
-        done: Boolean(st.accessToken),
-        actionHtml: `<a class="btn btn-green btn-sm" href="${escapeHtml(appUrl("api/profile"))}">GET /api/profile</a>`,
-      },
-    ];
-  }
-
+  // Lab 6: Device Code
   return [
     {
-      num: 1, title: "Solicitar códigos (POST /device/code)", dir: "req", arrow: "Client → Auth Server", method: "POST",
-      endpoint: `${AUTH_URL}/device/code`,
-      payload: { client_id: st.clientId, scope: st.scope },
-      done: Boolean(st.deviceCode),
-      actionHtml: `<a class="btn btn-primary btn-sm" href="${escapeHtml(appUrl("device/code"))}">Ir a POST /device/code</a>`,
+      num: 1, title: "1. Device Authorization (POST /device/code)", dir: "req", arrow: "Client → Auth Server", method: "POST /device/code",
+      done: Boolean(st.deviceCodeDone), unlocked: true,
+      renderAction: () => `<a class="btn btn-primary btn-sm" href="${escapeHtml(appUrl("device/code"))}">Ir a POST /device/code</a>`,
+      postman: { method: "POST", url: "http://127.0.0.1:8000/device/code", body: { client_id: "lab-device-client", scope: "profile:read products:read" } },
+      hints: ["Usa client_id='lab-device-client'."],
     },
     {
-      num: 2, title: "Autorizar dispositivo (/device)", dir: "req", arrow: "User → Auth Server", method: "POST",
-      endpoint: `${AUTH_URL}/device`,
-      payload: { user_code: st.userCode || "<USER_CODE>" },
-      done: Boolean(st.accessToken),
-      actionHtml: `<a class="btn btn-primary btn-sm" href="${escapeHtml(appUrl(`device?user_code=${st.userCode}`))}">Ir a /device</a> <a class="btn btn-secondary btn-sm" href="${escapeHtml(appUrl(`device?user_code=${st.userCode}`))}" target="_blank" rel="noopener">Nueva pestaña ↗</a>`,
+      num: 2, title: "2. Autorizar dispositivo (/device)", dir: "req", arrow: "User → /device", method: "POST /device",
+      done: Boolean(st.deviceVerifyDone), unlocked: Boolean(st.deviceCodeDone),
+      renderAction: () => `<a class="btn btn-primary btn-sm" href="${escapeHtml(appUrl("device"))}" target="_blank" rel="noopener">Abrir /device en nueva pestaña ↗</a>`,
+      postman: { method: "POST", url: "http://127.0.0.1:8000/device", body: { user_code: "{{user_code}}", username: "{{username}}", password: "{{password_hash}}", action: "approve" } },
+      hints: ["Ingresa el user_code devuelto en el Paso 1."],
     },
     {
-      num: 3, title: "Polling en POST /token", dir: "req", arrow: "Client → Auth Server", method: "POST",
-      endpoint: `${AUTH_URL}/token`,
-      payload: { grant_type: "urn:ietf:params:oauth:grant-type:device_code", device_code: st.deviceCode || "<DEVICE_CODE>" },
-      done: Boolean(st.accessToken),
-      actionHtml: `<a class="btn btn-primary btn-sm" href="${escapeHtml(appUrl("token?grant_type=urn:ietf:params:oauth:grant-type:device_code"))}">Ir a Polling (/token)</a>`,
+      num: 3, title: "3. Polling en POST /token", dir: "req", arrow: "Client → Auth Server", method: "POST /token",
+      done: Boolean(st.tokenDone), unlocked: Boolean(st.deviceCodeDone),
+      renderAction: () => `<a class="btn btn-primary btn-sm" href="${escapeHtml(appUrl("token"))}">Ir a Polling (POST /token)</a>`,
+      postman: { method: "POST", url: "http://127.0.0.1:8000/token", body: { grant_type: "urn:ietf:params:oauth:grant-type:device_code", client_id: "lab-device-client", device_code: "{{device_code}}" } },
+      hints: ["Antes de aprobar verás authorization_pending; si consultas en <5s verás slow_down."],
     },
     {
-      num: 4, title: "Consumir Resource Server (:8001)", dir: "req", arrow: "Client → Resource Server", method: "GET",
-      endpoint: `${RES_URL}/api/profile | /api/products`,
-      payload: { access_token: st.accessToken ? `${st.accessToken.slice(0, 28)}...` : "(pendiente)" },
-      done: Boolean(st.accessToken),
-      actionHtml: `<a class="btn btn-green btn-sm" href="${escapeHtml(appUrl("api/profile"))}">GET /api/profile</a> <a class="btn btn-green btn-sm" href="${escapeHtml(appUrl("api/products"))}">GET /api/products</a>`,
+      num: 4, title: "4. Resource Server", dir: "req", arrow: "Client → Resource Server", method: "GET /api/*",
+      done: Boolean(st.apiDone), unlocked: Boolean(st.tokenDone),
+      renderAction: () => `<a class="btn btn-green btn-sm" href="${escapeHtml(appUrl("api/profile"))}">GET /api/profile</a> <a class="btn btn-green btn-sm" href="${escapeHtml(appUrl("api/products"))}">GET /api/products</a>`,
+      postman: { method: "GET", url: "http://127.0.0.1:8001/api/profile", headers: { Authorization: "Bearer {{access_token}}" } },
+      hints: ["Envía 'Authorization: Bearer <access_token>'."],
     },
   ];
 }
+
+window.validateLab2Pkce = async function () {
+  const ver = (document.getElementById("ch-pkce-ver")?.value || "").trim();
+  const chal = (document.getElementById("ch-pkce-chal")?.value || "").trim();
+  const fb = document.getElementById("pkce-ch-fb");
+  if (ver.length < 43 || ver.length > 128) {
+    fb.innerHTML = `<div class="modal-alert modal-alert-err"><code>invalid_pkce</code>: code_verifier debe tener entre 43 y 128 caracteres (actual: ${ver.length}).</div>`;
+    return;
+  }
+  const computed = await computeS256Challenge(ver);
+  if (computed !== chal) {
+    fb.innerHTML = `<div class="modal-alert modal-alert-err"><code>invalid_pkce</code>: Base64URL(SHA256(code_verifier)) no coincide con code_challenge.</div>`;
+    return;
+  }
+  appState.labs.lab2.codeVerifier = ver;
+  appState.labs.lab2.codeChallenge = chal;
+  appState.labs.lab2.pkceDone = true;
+  appState.labs.lab2.selectedStep = 2;
+  saveLabState();
+  renderLabDetail();
+};
+
+window.submitChallengeAuthorize = function (labId) {
+  const rt = (document.getElementById("ar-rt")?.value || "").trim();
+  const cid = (document.getElementById("ar-cid")?.value || "").trim();
+  const redir = (document.getElementById("ar-redir")?.value || "").trim();
+  const scope = (document.getElementById("ar-scope")?.value || "").trim();
+  const state = (document.getElementById("ar-state")?.value || "").trim();
+  const cc = (document.getElementById("ar-cc")?.value || "").trim();
+  const ccm = (document.getElementById("ar-ccm")?.value || "").trim();
+  const fb = document.getElementById("authreq-fb");
+
+  if (!rt || !cid || !redir || !scope || !state) {
+    fb.innerHTML = `<div class="modal-alert modal-alert-err"><code>invalid_request</code>: Completa response_type, client_id, redirect_uri, scope y state.</div>`;
+    return;
+  }
+  if (labId === "lab2") {
+    if (!cc) {
+      fb.innerHTML = `<div class="modal-alert modal-alert-err"><code>invalid_request</code>: Falta code_challenge para flujo PKCE.</div>`;
+      return;
+    }
+    if (ccm !== "S256") {
+      fb.innerHTML = `<div class="modal-alert modal-alert-err"><code>invalid_request</code>: code_challenge_method debe ser 'S256' (nunca '${escapeHtml(ccm || "vacío")}').</div>`;
+      return;
+    }
+  }
+
+  appState.labs[labId].authReqDone = true;
+  saveLabState();
+
+  const qs = new URLSearchParams({ response_type: rt, client_id: cid, redirect_uri: redir, scope, state });
+  if (labId === "lab2") {
+    qs.set("code_challenge", cc);
+    qs.set("code_challenge_method", "S256");
+  }
+  window.location.href = appUrl(`authorize?${qs.toString()}`);
+};
 
 window.openLab = function (labId) {
   appState.activeLab = labId;
   appState.labViewMode = "detail";
   appState.detailTab = "action";
+  appState.showPostmanBox = false;
   saveLabState();
   routeApp();
 };
@@ -1320,6 +1349,7 @@ window.backToLabsGrid = function () {
 
 window.selectLabStep = function (stepNum) {
   appState.labs[appState.activeLab].selectedStep = stepNum;
+  appState.showPostmanBox = false;
   renderLabDetail();
 };
 
@@ -1328,18 +1358,19 @@ window.setDetailTab = function (tab) {
   renderLabDetail();
 };
 
-window.generateLab2Pkce = async function () {
-  const st = appState.labs.lab2;
-  st.codeVerifier = generateCodeVerifier(64);
-  st.codeChallenge = await computeS256Challenge(st.codeVerifier);
-  st.selectedStep = 2;
-  saveLabState();
+window.togglePostmanBox = function () {
+  appState.showPostmanBox = !appState.showPostmanBox;
+  renderLabDetail();
+};
+
+window.advanceStepHint = function (labId, stepNum) {
+  const key = `${labId}-${stepNum}`;
+  appState.stepHints[key] = ((appState.stepHints[key] || 0) + 1) % 4;
   renderLabDetail();
 };
 
 window.resetLab = function (labId) {
-  const fresh = DEFAULT_LABS()[labId];
-  appState.labs[labId] = fresh;
+  appState.labs[labId] = DEFAULT_LABS()[labId];
   saveLabState();
   renderLabDetail();
 };
@@ -1355,7 +1386,7 @@ function renderLabDetail() {
   const stepsListHtml = steps.map((s) => `
     <button class="step-item ${s.num === currentStep.num ? "active" : ""} ${s.done ? "done" : ""}" type="button" onclick="selectLabStep(${s.num})">
       <div class="step-item-left">
-        <span class="step-num">${s.done ? "✓" : s.num}</span>
+        <span class="step-num">${s.done ? "✓" : s.unlocked ? s.num : "🔒"}</span>
         <div>
           <span class="step-label">${escapeHtml(s.title)}</span>
           <span class="step-arrow">${escapeHtml(s.arrow)}</span>
@@ -1364,21 +1395,31 @@ function renderLabDetail() {
       <span class="dir-pill ${s.dir === "req" ? "dir-req" : "dir-res"}">${escapeHtml(s.method)}</span>
     </button>`).join("");
 
-  const jsonPreview = JSON.stringify({ method: currentStep.method, endpoint: currentStep.endpoint, payload: currentStep.payload }, null, 2);
+  const sHintKey = `${labId}-${currentStep.num}`;
+  const sHintLvl = appState.stepHints[sHintKey] || 0;
+  const sHintLabel = sHintLvl === 0 ? "Pista 1" : sHintLvl === 1 ? "Pista 2" : sHintLvl === 2 ? "Ver solución" : "Ocultar";
+  const pmStr = JSON.stringify(currentStep.postman, null, 2);
 
   let rightPanel = "";
   if (appState.detailTab === "action") {
-    rightPanel = `
-      ${currentStep.actionHtml ? `<div class="action-box">${currentStep.actionHtml}</div>` : ""}
-      <div class="field-head">
-        <span class="muted text-xs">${escapeHtml(currentStep.method)} · ${escapeHtml(currentStep.endpoint)}</span>
-        <button class="btn-copy" type="button" onclick='copyText(${JSON.stringify(jsonPreview)}, this)'>Copiar</button>
-      </div>
-      <pre>${escapeHtml(jsonPreview)}</pre>`;
+    rightPanel = currentStep.unlocked
+      ? `${currentStep.renderAction()}
+         <div style="margin-top:1rem;padding-top:0.75rem;border-top:1px solid var(--border)">
+           <button class="btn btn-secondary btn-sm" type="button" onclick="togglePostmanBox()">${appState.showPostmanBox ? "Ocultar equivalente en Postman" : "Ver equivalente en Postman"}</button>
+           ${appState.showPostmanBox ? `<div style="margin-top:0.65rem"><div class="field-head"><span class="muted text-xs">Postman (para <code>backend_local/</code>)</span><button class="btn-copy" type="button" onclick='copyText(${JSON.stringify(pmStr)}, this)'>Copiar</button></div><pre>${escapeHtml(pmStr)}</pre></div>` : ""}
+         </div>`
+      : `<div class="modal-alert modal-alert-err">🔒 Paso bloqueado. Resuelve primero el paso anterior para desbloquearlo.</div>`;
   } else if (appState.detailTab === "hints") {
     rightPanel = `
-      <h4 class="sub-label">Pistas de depuración / examen</h4>
-      <ul class="clean-list">${def.debugTips.map((t) => `<li>${escapeHtml(t)}</li>`).join("")}</ul>`;
+      <div class="inline-row">
+        <button class="btn btn-secondary btn-sm" type="button" onclick="advanceStepHint('${labId}', ${currentStep.num})">${sHintLabel}</button>
+        <span class="muted text-xs">Paso ${currentStep.num}</span>
+      </div>
+      ${sHintLvl > 0 ? `<div class="hint-panel">${escapeHtml(currentStep.hints[sHintLvl - 1])}</div>` : `<p class="muted text-xs">Las pistas están ocultas por defecto. Pulsa <strong>Pista 1</strong> solo si necesitas ayuda.</p>`}
+      <details style="margin-top:1rem">
+        <summary style="cursor:pointer;font-weight:600;font-size:0.84rem">Pistas de depuración / examen</summary>
+        <ul class="clean-list" style="margin-top:0.6rem">${def.debugTips.map((t) => `<li>${escapeHtml(t)}</li>`).join("")}</ul>
+      </details>`;
   } else {
     rightPanel = `
       <h4 class="sub-label">Notas de seguridad</h4>
@@ -1392,7 +1433,7 @@ function renderLabDetail() {
         <h2>${escapeHtml(def.title)}</h2>
         <span class="badge ${def.badge.cls}">${escapeHtml(def.badge.text)}</span>
       </div>
-      <button class="btn btn-secondary btn-sm" type="button" onclick="resetLab('${labId}')">Reiniciar</button>
+      <button class="btn btn-secondary btn-sm" type="button" onclick="resetLab('${labId}')">Reiniciar reto</button>
     </div>
 
     <div class="lab-columns">
@@ -1403,7 +1444,7 @@ function renderLabDetail() {
 
       <section class="card">
         <div class="detail-tabs">
-          <button class="detail-tab ${appState.detailTab === "action" ? "active" : ""}" type="button" onclick="setDetailTab('action')">Acción / Endpoint</button>
+          <button class="detail-tab ${appState.detailTab === "action" ? "active" : ""}" type="button" onclick="setDetailTab('action')">Reto / Acción</button>
           <button class="detail-tab ${appState.detailTab === "hints" ? "active" : ""}" type="button" onclick="setDetailTab('hints')">Pistas</button>
           <button class="detail-tab ${appState.detailTab === "security" ? "active" : ""}" type="button" onclick="setDetailTab('security')">Seguridad</button>
         </div>
@@ -1412,25 +1453,107 @@ function renderLabDetail() {
     </div>
 
     <details class="lab-accordion">
-      <summary>Qué no olvidar en la prueba y resumen de tokens</summary>
-      <div class="accordion-body two-col-equal">
-        <div>
-          <h4 class="sub-label">Qué no olvidar en la prueba</h4>
-          <ol class="clean-list">${def.examKeyPoints.map((k) => `<li>${escapeHtml(k)}</li>`).join("")}</ol>
-        </div>
-        <div>
-          <h4 class="sub-label">Resumen de tokens de este Lab</h4>
-          <table class="data-table">
-            <tbody>
-              <tr><td><code>access_token</code></td><td class="val-cell">${escapeHtml(st.accessToken || "—")}</td></tr>
-              <tr><td><code>refresh_token</code></td><td class="val-cell">${labId === "lab3" || labId === "lab4" ? "No aplica" : escapeHtml(st.refreshToken || "—")}</td></tr>
-              <tr><td><code>scope</code></td><td class="val-cell">${escapeHtml(st.grantedScope || "—")}</td></tr>
-            </tbody>
-          </table>
-        </div>
+      <summary>Qué no olvidar en la prueba</summary>
+      <div class="accordion-body">
+        <ol class="clean-list">${def.examKeyPoints.map((k) => `<li>${escapeHtml(k)}</li>`).join("")}</ol>
       </div>
     </details>
   `;
+}
+
+/* ---------- Postman Downloaders ---------- */
+function downloadJsonFile(filename, obj) {
+  const blob = new Blob([JSON.stringify(obj, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
+function buildPostmanCollection() {
+  return {
+    info: {
+      name: "OAuth 2.0 Security Lab (EPN)",
+      _postman_id: "oauth2-lab-collection-epn-2026",
+      description: "Colección de los 6 flujos OAuth 2.0 + Refresh + Resource Server para backend_local/ (:8000 y :8001).",
+      schema: "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    },
+    item: [
+      {
+        name: "Lab 1 — Authorization Code",
+        item: [
+          { name: "1. GET /authorize", request: { method: "GET", url: "{{auth_url}}/authorize?response_type=code&client_id=lab-web-client&redirect_uri={{auth_url}}/callback&scope=profile:read%20products:read&state=state123" } },
+          { name: "2. POST /token", request: { method: "POST", header: [{ key: "Content-Type", value: "application/x-www-form-urlencoded" }], body: { mode: "urlencoded", urlencoded: [{ key: "grant_type", value: "authorization_code" }, { key: "client_id", value: "lab-web-client" }, { key: "client_secret", value: "lab-web-secret" }, { key: "code", value: "{{auth_code}}" }, { key: "redirect_uri", value: "{{auth_url}}/callback" }] }, url: "{{auth_url}}/token" } },
+        ],
+      },
+      {
+        name: "Lab 2 — Authorization Code + PKCE",
+        item: [
+          { name: "1. GET /authorize (PKCE)", request: { method: "GET", url: "{{auth_url}}/authorize?response_type=code&client_id=lab-pkce-client&redirect_uri={{auth_url}}/callback&scope=profile:read%20products:read&state=pkce123&code_challenge={{code_challenge}}&code_challenge_method=S256" } },
+          { name: "2. POST /token (PKCE)", request: { method: "POST", header: [{ key: "Content-Type", value: "application/x-www-form-urlencoded" }], body: { mode: "urlencoded", urlencoded: [{ key: "grant_type", value: "authorization_code" }, { key: "client_id", value: "lab-pkce-client" }, { key: "code", value: "{{auth_code}}" }, { key: "redirect_uri", value: "{{auth_url}}/callback" }, { key: "code_verifier", value: "{{code_verifier}}" }] }, url: "{{auth_url}}/token" } },
+          { name: "3. POST /refresh", request: { method: "POST", header: [{ key: "Content-Type", value: "application/json" }], body: { mode: "raw", raw: "{\n  \"refresh_token\": \"{{refresh_token}}\"\n}" }, url: "{{auth_url}}/refresh" } },
+        ],
+      },
+      {
+        name: "Lab 3 — Client Credentials (M2M)",
+        item: [
+          { name: "POST /token (M2M)", request: { method: "POST", header: [{ key: "Content-Type", value: "application/x-www-form-urlencoded" }], body: { mode: "urlencoded", urlencoded: [{ key: "grant_type", value: "client_credentials" }, { key: "client_id", value: "lab-m2m-client" }, { key: "client_secret", value: "lab-m2m-secret" }, { key: "scope", value: "products:read" }] }, url: "{{auth_url}}/token" } },
+        ],
+      },
+      {
+        name: "Lab 4 — Implicit (Deprecated)",
+        item: [{ name: "GET /authorize (token)", request: { method: "GET", url: "{{auth_url}}/authorize?response_type=token&client_id=lab-implicit-client&redirect_uri={{auth_url}}/callback&scope=profile:read%20products:read&state=imp123" } }],
+      },
+      {
+        name: "Lab 5 — Resource Owner Password (Deprecated)",
+        item: [{ name: "POST /token (password)", request: { method: "POST", header: [{ key: "Content-Type", value: "application/x-www-form-urlencoded" }], body: { mode: "urlencoded", urlencoded: [{ key: "grant_type", value: "password" }, { key: "client_id", value: "lab-ropc-client" }, { key: "username", value: "{{username}}" }, { key: "password", value: "{{password_hash}}" }, { key: "scope", value: "profile:read products:read" }] }, url: "{{auth_url}}/token" } }],
+      },
+      {
+        name: "Lab 6 — Device Code (RFC 8628)",
+        item: [
+          { name: "1. POST /device/code", request: { method: "POST", header: [{ key: "Content-Type", value: "application/x-www-form-urlencoded" }], body: { mode: "urlencoded", urlencoded: [{ key: "client_id", value: "lab-device-client" }, { key: "scope", value: "profile:read products:read" }] }, url: "{{auth_url}}/device/code" } },
+          { name: "2. POST /device", request: { method: "POST", header: [{ key: "Content-Type", value: "application/x-www-form-urlencoded" }], body: { mode: "urlencoded", urlencoded: [{ key: "user_code", value: "{{user_code}}" }, { key: "username", value: "{{username}}" }, { key: "password", value: "{{password_hash}}" }, { key: "action", value: "approve" }] }, url: "{{auth_url}}/device" } },
+          { name: "3. POST /token (Polling)", request: { method: "POST", header: [{ key: "Content-Type", value: "application/x-www-form-urlencoded" }], body: { mode: "urlencoded", urlencoded: [{ key: "grant_type", value: "urn:ietf:params:oauth:grant-type:device_code" }, { key: "client_id", value: "lab-device-client" }, { key: "device_code", value: "{{device_code}}" }] }, url: "{{auth_url}}/token" } },
+        ],
+      },
+      {
+        name: "Resource Server (:8001)",
+        item: [
+          { name: "GET /api/profile", request: { method: "GET", header: [{ key: "Authorization", value: "Bearer {{access_token}}" }], url: "{{resource_url}}/api/profile" } },
+          { name: "GET /api/products", request: { method: "GET", header: [{ key: "Authorization", value: "Bearer {{access_token}}" }], url: "{{resource_url}}/api/products" } },
+        ],
+      },
+    ],
+  };
+}
+
+function buildPostmanEnvironment() {
+  const stu = appState.student;
+  const st = appState.labs[appState.activeLab] || appState.labs.lab2;
+  return {
+    id: "oauth2-lab-env-epn-2026",
+    name: "OAuth 2.0 Lab Local (backend_local)",
+    values: [
+      { key: "auth_url", value: "http://127.0.0.1:8000", enabled: true },
+      { key: "resource_url", value: "http://127.0.0.1:8001", enabled: true },
+      { key: "email", value: stu.email || "nombre.apellido@epn.edu.ec", enabled: true },
+      { key: "username", value: stu.username || "nombre.apellido", enabled: true },
+      { key: "password_hash", value: stu.passwordHash || "", enabled: true },
+      { key: "client_id", value: st.clientId || "lab-pkce-client", enabled: true },
+      { key: "code_verifier", value: appState.labs.lab2.codeVerifier || "", enabled: true },
+      { key: "code_challenge", value: appState.labs.lab2.codeChallenge || "", enabled: true },
+      { key: "auth_code", value: "", enabled: true },
+      { key: "access_token", value: "", enabled: true },
+      { key: "refresh_token", value: "", enabled: true },
+      { key: "device_code", value: "", enabled: true },
+      { key: "user_code", value: "", enabled: true },
+    ],
+    _postman_variable_scope: "environment",
+  };
 }
 
 /* ---------- Herramientas ---------- */
@@ -1497,26 +1620,29 @@ function renderSnippet() {
   const access = document.getElementById("snip-access").value.trim();
   const u = appState.student.username || "usuario";
 
+  const localAuth = "http://127.0.0.1:8000";
+  const localRes = "http://127.0.0.1:8001";
+
   let out = "";
   if (lang === "curl") {
-    if (ep === "authorize") out = `curl -i -G "${AUTH_URL}/authorize" \\\n  --data-urlencode "response_type=code" \\\n  --data-urlencode "client_id=${cid}" \\\n  --data-urlencode "redirect_uri=${AUTH_URL}/callback" \\\n  --data-urlencode "scope=profile:read products:read" \\\n  --data-urlencode "state=demo123"`;
-    else if (ep === "implicit") out = `curl -i -G "${AUTH_URL}/authorize" \\\n  --data-urlencode "response_type=token" \\\n  --data-urlencode "client_id=lab-implicit-client" \\\n  --data-urlencode "redirect_uri=${AUTH_URL}/callback" \\\n  --data-urlencode "scope=profile:read products:read"`;
-    else if (ep === "ropc") out = `curl -s -X POST "${AUTH_URL}/token" \\\n  -d "grant_type=password" -d "client_id=lab-ropc-client" \\\n  -d "username=${u}" -d "password=${passSha}" -d "scope=profile:read products:read"`;
-    else if (ep === "device_code") out = `curl -s -X POST "${AUTH_URL}/device/code" \\\n  -d "client_id=lab-device-client" -d "scope=profile:read products:read"`;
-    else if (ep === "device_verify") out = `curl -s -X POST "${AUTH_URL}/device" \\\n  -d "user_code=ABCD-1234" -d "username=${u}" -d "password=${passSha}" -d "action=approve"`;
-    else if (ep === "device_poll") out = `curl -s -X POST "${AUTH_URL}/token" \\\n  -d "grant_type=urn:ietf:params:oauth:grant-type:device_code" \\\n  -d "client_id=lab-device-client" -d "device_code=${devCode}"`;
-    else if (ep === "token") out = `curl -s -X POST "${AUTH_URL}/token" \\\n  -d "grant_type=authorization_code" -d "client_id=${cid}" \\\n  -d "code=${code}" -d "redirect_uri=${AUTH_URL}/callback"${csec ? ` \\\n  -d "client_secret=${csec}"` : ` \\\n  -d "code_verifier=${verifier}"`}`;
-    else if (ep === "refresh") out = `curl -s -X POST "${AUTH_URL}/refresh" \\\n  -H "Content-Type: application/json" \\\n  -d '{"refresh_token": "${refresh}"}'`;
-    else out = `curl -s "${RES_URL}${ep === "profile" ? "/api/profile" : "/api/products"}" \\\n  -H "Authorization: Bearer ${access}"`;
+    if (ep === "authorize") out = `curl -i -G "${localAuth}/authorize" \\\n  --data-urlencode "response_type=code" \\\n  --data-urlencode "client_id=${cid}" \\\n  --data-urlencode "redirect_uri=${localAuth}/callback" \\\n  --data-urlencode "scope=profile:read products:read" \\\n  --data-urlencode "state=demo123"`;
+    else if (ep === "implicit") out = `curl -i -G "${localAuth}/authorize" \\\n  --data-urlencode "response_type=token" \\\n  --data-urlencode "client_id=lab-implicit-client" \\\n  --data-urlencode "redirect_uri=${localAuth}/callback" \\\n  --data-urlencode "scope=profile:read products:read"`;
+    else if (ep === "ropc") out = `curl -s -X POST "${localAuth}/token" \\\n  -d "grant_type=password" -d "client_id=lab-ropc-client" \\\n  -d "username=${u}" -d "password=${passSha}" -d "scope=profile:read products:read"`;
+    else if (ep === "device_code") out = `curl -s -X POST "${localAuth}/device/code" \\\n  -d "client_id=lab-device-client" -d "scope=profile:read products:read"`;
+    else if (ep === "device_verify") out = `curl -s -X POST "${localAuth}/device" \\\n  -d "user_code=ABCD-1234" -d "username=${u}" -d "password=${passSha}" -d "action=approve"`;
+    else if (ep === "device_poll") out = `curl -s -X POST "${localAuth}/token" \\\n  -d "grant_type=urn:ietf:params:oauth:grant-type:device_code" \\\n  -d "client_id=lab-device-client" -d "device_code=${devCode}"`;
+    else if (ep === "token") out = `curl -s -X POST "${localAuth}/token" \\\n  -d "grant_type=authorization_code" -d "client_id=${cid}" \\\n  -d "code=${code}" -d "redirect_uri=${localAuth}/callback"${csec ? ` \\\n  -d "client_secret=${csec}"` : ` \\\n  -d "code_verifier=${verifier}"`}`;
+    else if (ep === "refresh") out = `curl -s -X POST "${localAuth}/refresh" \\\n  -H "Content-Type: application/json" \\\n  -d '{"refresh_token": "${refresh}"}'`;
+    else out = `curl -s "${localRes}${ep === "profile" ? "/api/profile" : "/api/products"}" \\\n  -H "Authorization: Bearer ${access}"`;
   } else {
-    if (ep === "authorize" || ep === "implicit") out = `import requests\n\nr = requests.get("${AUTH_URL}/authorize", params={\n    "response_type": "${ep === "implicit" ? "token" : "code"}",\n    "client_id": "${cid}",\n    "redirect_uri": "${AUTH_URL}/callback",\n    "scope": "profile:read products:read",\n    "state": "demo123",\n})\nprint(r.status_code)`;
-    else if (ep === "ropc") out = `import requests\n\nr = requests.post("${AUTH_URL}/token", data={\n    "grant_type": "password",\n    "client_id": "lab-ropc-client",\n    "username": "${u}",\n    "password": "${passSha}",\n    "scope": "profile:read products:read",\n})\nprint(r.status_code, r.json())`;
-    else if (ep === "device_code") out = `import requests\n\nr = requests.post("${AUTH_URL}/device/code", data={"client_id": "lab-device-client", "scope": "profile:read products:read"})\nprint(r.status_code, r.json())`;
-    else if (ep === "device_verify") out = `import requests\n\nr = requests.post("${AUTH_URL}/device", data={"user_code": "ABCD-1234", "username": "${u}", "password": "${passSha}", "action": "approve"})\nprint(r.status_code)`;
-    else if (ep === "device_poll") out = `import requests\n\nr = requests.post("${AUTH_URL}/token", data={"grant_type": "urn:ietf:params:oauth:grant-type:device_code", "client_id": "lab-device-client", "device_code": "${devCode}"})\nprint(r.status_code, r.json())`;
-    else if (ep === "token") out = `import requests\n\nr = requests.post("${AUTH_URL}/token", data={\n    "grant_type": "authorization_code",\n    "client_id": "${cid}",\n    "code": "${code}",\n    "redirect_uri": "${AUTH_URL}/callback",\n${csec ? `    "client_secret": "${csec}",\n` : `    "code_verifier": "${verifier}",\n`}})\nprint(r.status_code, r.json())`;
-    else if (ep === "refresh") out = `import requests\n\nr = requests.post("${AUTH_URL}/refresh", json={"refresh_token": "${refresh}"})\nprint(r.status_code, r.json())`;
-    else out = `import requests\n\nr = requests.get("${RES_URL}${ep === "profile" ? "/api/profile" : "/api/products"}", headers={"Authorization": "Bearer ${access}"})\nprint(r.status_code, r.json())`;
+    if (ep === "authorize" || ep === "implicit") out = `import requests\n\nr = requests.get("${localAuth}/authorize", params={\n    "response_type": "${ep === "implicit" ? "token" : "code"}",\n    "client_id": "${cid}",\n    "redirect_uri": "${localAuth}/callback",\n    "scope": "profile:read products:read",\n    "state": "demo123",\n})\nprint(r.status_code)`;
+    else if (ep === "ropc") out = `import requests\n\nr = requests.post("${localAuth}/token", data={\n    "grant_type": "password",\n    "client_id": "lab-ropc-client",\n    "username": "${u}",\n    "password": "${passSha}",\n    "scope": "profile:read products:read",\n})\nprint(r.status_code, r.json())`;
+    else if (ep === "device_code") out = `import requests\n\nr = requests.post("${localAuth}/device/code", data={"client_id": "lab-device-client", "scope": "profile:read products:read"})\nprint(r.status_code, r.json())`;
+    else if (ep === "device_verify") out = `import requests\n\nr = requests.post("${localAuth}/device", data={"user_code": "ABCD-1234", "username": "${u}", "password": "${passSha}", "action": "approve"})\nprint(r.status_code)`;
+    else if (ep === "device_poll") out = `import requests\n\nr = requests.post("${localAuth}/token", data={"grant_type": "urn:ietf:params:oauth:grant-type:device_code", "client_id": "lab-device-client", "device_code": "${devCode}"})\nprint(r.status_code, r.json())`;
+    else if (ep === "token") out = `import requests\n\nr = requests.post("${localAuth}/token", data={\n    "grant_type": "authorization_code",\n    "client_id": "${cid}",\n    "code": "${code}",\n    "redirect_uri": "${localAuth}/callback",\n${csec ? `    "client_secret": "${csec}",\n` : `    "code_verifier": "${verifier}",\n`}})\nprint(r.status_code, r.json())`;
+    else if (ep === "refresh") out = `import requests\n\nr = requests.post("${localAuth}/refresh", json={"refresh_token": "${refresh}"})\nprint(r.status_code, r.json())`;
+    else out = `import requests\n\nr = requests.get("${localRes}${ep === "profile" ? "/api/profile" : "/api/products"}", headers={"Authorization": "Bearer ${access}"})\nprint(r.status_code, r.json())`;
   }
   document.getElementById("snippet-title").textContent = `${lang.toUpperCase()} · ${ep}`;
   document.getElementById("snippet-output").textContent = out;
@@ -1525,14 +1651,14 @@ function renderSnippet() {
 function syncSnippetsFromActiveLab() {
   const st = appState.labs[appState.activeLab];
   document.getElementById("snip-client-id").value = st.clientId || "";
-  document.getElementById("snip-client-secret").value = st.clientSecret || "";
-  document.getElementById("snip-code").value = st.code || "AUTH_CODE_AQUI";
-  document.getElementById("snip-verifier").value = st.codeVerifier || "CODE_VERIFIER_AQUI";
-  document.getElementById("snip-device-code").value = st.deviceCode || "DEVICE_CODE_AQUI";
+  document.getElementById("snip-client-secret").value = "";
+  document.getElementById("snip-code").value = "AUTH_CODE_AQUI";
+  document.getElementById("snip-verifier").value = appState.labs.lab2.codeVerifier || "CODE_VERIFIER_AQUI";
+  document.getElementById("snip-device-code").value = "DEVICE_CODE_AQUI";
   document.getElementById("snip-password").value =
     appState.student.passwordHash || document.getElementById("tool-sha-output")?.value || "HASH_SHA256_AQUI";
-  document.getElementById("snip-refresh").value = st.refreshToken || "REFRESH_TOKEN_AQUI";
-  document.getElementById("snip-access").value = st.accessToken || "ACCESS_TOKEN_AQUI";
+  document.getElementById("snip-refresh").value = "REFRESH_TOKEN_AQUI";
+  document.getElementById("snip-access").value = "ACCESS_TOKEN_AQUI";
   renderSnippet();
 }
 
@@ -1583,17 +1709,17 @@ document.addEventListener("DOMContentLoaded", () => {
 
   document.getElementById("tool-sha-email").addEventListener("input", updateShaTool);
   document.getElementById("tool-sha-codigo").addEventListener("input", updateShaTool);
-
   document.getElementById("tool-jwt-input").addEventListener("input", updateJwtTool);
-  document.getElementById("btn-load-access-jwt").addEventListener("click", () => {
-    const tok = getLatestToken("accessToken");
-    if (!tok) return alert("Aún no hay ningún access_token emitido.");
+
+  document.getElementById("btn-load-access-jwt")?.addEventListener("click", () => {
+    const tok = appState.lastHttpResponse?.body?.access_token;
+    if (!tok) return alert("Ejecuta primero POST /token para obtener un access_token.");
     document.getElementById("tool-jwt-input").value = tok;
     updateJwtTool();
   });
-  document.getElementById("btn-load-refresh-jwt").addEventListener("click", () => {
-    const tok = getLatestToken("refreshToken");
-    if (!tok) return alert("Aún no hay ningún refresh_token emitido.");
+  document.getElementById("btn-load-refresh-jwt")?.addEventListener("click", () => {
+    const tok = appState.lastHttpResponse?.body?.refresh_token;
+    if (!tok) return alert("Ejecuta primero POST /token para obtener un refresh_token.");
     document.getElementById("tool-jwt-input").value = tok;
     updateJwtTool();
   });
@@ -1612,10 +1738,16 @@ document.addEventListener("DOMContentLoaded", () => {
     (id) => document.getElementById(id).addEventListener("input", renderSnippet)
   );
 
+  document.getElementById("btn-dl-postman-col")?.addEventListener("click", () => {
+    downloadJsonFile("oauth_lab.postman_collection.json", buildPostmanCollection());
+  });
+  document.getElementById("btn-dl-postman-env")?.addEventListener("click", () => {
+    downloadJsonFile("oauth_lab.postman_environment.json", buildPostmanEnvironment());
+  });
+
   document.getElementById("btn-gen-pkce").click();
   updateShaTool();
   renderSnippet();
   loadStudentFromStorage();
-  window.addEventListener("hashchange", routeApp);
   routeApp();
 });

@@ -119,6 +119,7 @@
         <button class="tool-pill" data-tool="jwt" type="button">Decodificador JWT</button>
         <button class="tool-pill" data-tool="sha" type="button">Calculadora SHA-256</button>
         <button class="tool-pill" data-tool="snippets" type="button">cURL / Python</button>
+        <button class="tool-pill" data-tool="postman" type="button">Postman</button>
         <button class="tool-pill" data-tool="ref" type="button">Referencia rápida</button>
       </div>
 
@@ -295,6 +296,28 @@
             </table>
           </div>
         </div>
+      </article>
+      <!-- Tool 6: Postman -->
+      <article id="tool-panel-postman" class="tool-panel card">
+        <div class="card-head">
+          <div>
+            <h2>Practicar con Postman real</h2>
+            <p class="muted">Importa la colección y el environment pre-cargado con tus datos de <code>localStorage</code> (sin exponer tu <code>codigo_unico</code>).</p>
+          </div>
+        </div>
+        <div class="modal-meta">
+          <strong>Importante:</strong> Postman debe apuntar a <code>backend_local/</code> (<code>http://127.0.0.1:8000</code> y <code>http://127.0.0.1:8001</code>) porque GitHub Pages solo sirve archivos estáticos y no procesa peticiones <code>POST</code> reales.
+        </div>
+        <div class="inline-row" style="margin-top:0.85rem">
+          <button id="btn-dl-postman-col" class="btn btn-primary" type="button">Descargar Colección Postman (.json)</button>
+          <button id="btn-dl-postman-env" class="btn btn-secondary" type="button">Descargar Environment Postman (.json)</button>
+        </div>
+        <h4 class="sub-label" style="margin-top:1rem">Cómo usarlo con backend_local/</h4>
+        <ol class="clean-list">
+          <li>Arranca los servidores FastAPI en <code>backend_local/</code> (<code>uvicorn auth_server:app --port 8000</code> y <code>resource_server:app --port 8001</code>).</li>
+          <li>Importa ambos <code>.json</code> en Postman y selecciona el Environment <strong>OAuth 2.0 Lab Local</strong>.</li>
+          <li>En <code>backend_local/postman/</code> también tienes las plantillas base listas para importar.</li>
+        </ol>
       </article>
     </section>
   </main>
