@@ -15,8 +15,8 @@
       </div>
 
       <nav class="nav-tabs" aria-label="Navegación principal">
-        <button class="nav-tab active" data-tab="labs" type="button">Labs</button>
-        <button class="nav-tab" data-tab="tools" type="button">Herramientas</button>
+        <a class="nav-tab active" href="#/labs" data-tab="labs">Labs</a>
+        <a class="nav-tab" href="#/herramientas" data-tab="tools">Herramientas</a>
       </nav>
 
       <div class="topbar-actions">
@@ -43,42 +43,52 @@
         </div>
 
         <div class="lab-grid">
-          <article class="lab-card" data-lab="lab1">
-            <div class="lab-card-top">
-              <span class="badge badge-blue">Estándar</span>
-              <span class="muted text-xs">6 pasos</span>
-            </div>
-            <h3>1. Authorization Code</h3>
-            <p>Flujo confidencial con <code>client_secret</code> y <code>refresh_token</code>.</p>
-            <button class="btn btn-primary btn-sm open-lab-btn" data-lab="lab1" type="button">Abrir Lab</button>
-          </article>
-
           <article class="lab-card" data-lab="lab2">
             <div class="lab-card-top">
-              <span class="badge badge-green">Recomendado</span>
-              <span class="muted text-xs">6 pasos + Refresh</span>
+              <span class="badge badge-green">Recomendado · Mi escenario</span>
+              <span class="muted text-xs">S256 + /refresh</span>
             </div>
-            <h3>2. Authorization Code + PKCE</h3>
-            <p>Cliente público con <code>S256</code>, <code>code_verifier</code> y rotación de tokens.</p>
+            <h3>Authorization Code + PKCE</h3>
+            <p>Cliente público con <code>code_challenge</code>, <code>code_verifier</code> y <code>POST /refresh</code>.</p>
             <button class="btn btn-primary btn-sm open-lab-btn" data-lab="lab2" type="button">Abrir Lab</button>
+          </article>
+
+          <article class="lab-card" data-lab="lab1">
+            <div class="lab-card-top">
+              <span class="badge badge-blue">Confidencial</span>
+              <span class="muted text-xs">client_secret</span>
+            </div>
+            <h3>Authorization Code</h3>
+            <p>Flujo tradicional con <code>client_secret</code> en back-channel y <code>refresh_token</code>.</p>
+            <button class="btn btn-primary btn-sm open-lab-btn" data-lab="lab1" type="button">Abrir Lab</button>
           </article>
 
           <article class="lab-card" data-lab="lab3">
             <div class="lab-card-top">
               <span class="badge badge-amber">M2M</span>
-              <span class="muted text-xs">3 pasos</span>
+              <span class="muted text-xs">Sin usuario</span>
             </div>
-            <h3>3. Client Credentials</h3>
+            <h3>Client Credentials</h3>
             <p>Comunicación máquina a máquina sin usuario ni <code>refresh_token</code>.</p>
             <button class="btn btn-primary btn-sm open-lab-btn" data-lab="lab3" type="button">Abrir Lab</button>
+          </article>
+
+          <article class="lab-card" data-lab="lab6">
+            <div class="lab-card-top">
+              <span class="badge badge-blue">RFC 8628</span>
+              <span class="muted text-xs">/device + polling</span>
+            </div>
+            <h3>Device Code</h3>
+            <p>Dispositivos sin navegador: <code>user_code</code> en <code>/device</code> y polling.</p>
+            <button class="btn btn-primary btn-sm open-lab-btn" data-lab="lab6" type="button">Abrir Lab</button>
           </article>
 
           <article class="lab-card lab-card-deprecated" data-lab="lab4">
             <div class="lab-card-top">
               <span class="badge badge-red">DEPRECATED</span>
-              <span class="muted text-xs">3 pasos</span>
+              <span class="muted text-xs">Fragmento #</span>
             </div>
-            <h3>4. Implicit Flow</h3>
+            <h3>Implicit Flow</h3>
             <p>Devuelve <code>access_token</code> en el fragmento <code>#</code> de la URL.</p>
             <button class="btn btn-danger btn-sm open-lab-btn" data-lab="lab4" type="button">Abrir Lab</button>
           </article>
@@ -86,21 +96,11 @@
           <article class="lab-card lab-card-deprecated" data-lab="lab5">
             <div class="lab-card-top">
               <span class="badge badge-red">DEPRECATED</span>
-              <span class="muted text-xs">3 pasos</span>
+              <span class="muted text-xs">grant_type=password</span>
             </div>
-            <h3>5. Resource Owner Password</h3>
+            <h3>Resource Owner Password</h3>
             <p>El cliente recibe usuario y contraseña directamente en <code>/token</code>.</p>
             <button class="btn btn-danger btn-sm open-lab-btn" data-lab="lab5" type="button">Abrir Lab</button>
-          </article>
-
-          <article class="lab-card" data-lab="lab6">
-            <div class="lab-card-top">
-              <span class="badge badge-blue">RFC 8628</span>
-              <span class="muted text-xs">6 pasos</span>
-            </div>
-            <h3>6. Device Code</h3>
-            <p>Dispositivos sin navegador: <code>user_code</code> en <code>/device</code> y polling.</p>
-            <button class="btn btn-primary btn-sm open-lab-btn" data-lab="lab6" type="button">Abrir Lab</button>
           </article>
         </div>
       </div>
@@ -108,6 +108,9 @@
       <!-- Vista Detalle del Lab (2 columnas) -->
       <div id="lab-detail-view" class="hidden"></div>
     </section>
+
+    <!-- VISTA DE ENDPOINT SEPARADO (Hash Routing: #/authorize, #/callback, #/token, etc.) -->
+    <section id="tab-endpoint" class="tab-panel"></section>
 
     <!-- PESTAÑA 2: HERRAMIENTAS (una a la vez) -->
     <section id="tab-tools" class="tab-panel">

@@ -71,11 +71,30 @@
     { id: "prod-04", name: "Sensor TLS/JWT Auditor", category: "Monitoring", price_usd: 79.5, stock: 5 },
   ];
 
-  // Almacenes en memoria del navegador
-  const STUDENTS = {};
-  const AUTH_CODES = {};
-  const REFRESH_TOKENS = {};
-  const DEVICE_CODES = {};
+  // Almacenes persistidos en localStorage para compartir estado entre pestañas
+  const STORE_KEYS = {
+    students: "oauth_mock_students",
+    codes: "oauth_mock_codes",
+    refresh: "oauth_mock_refresh",
+    device: "oauth_mock_device",
+  };
+
+  function readStore(key) {
+    try {
+      const raw = global.localStorage.getItem(key);
+      return raw ? JSON.parse(raw) : {};
+    } catch {
+      return {};
+    }
+  }
+
+  function writeStore(key, data) {
+    try {
+      global.localStorage.setItem(key, JSON.stringify(data));
+    } catch {
+      // Ignorar si storage está lleno
+    }
+  }
 
   function b64UrlFromBytes(bytes) {
     let bin = "";
@@ -174,12 +193,13 @@
   }
 
   function authenticateStudent(identifier, password) {
+    const students = readStore(STORE_KEYS.students);
     const ident = String(identifier || "").trim().toLowerCase();
     const pwd = String(password || "").trim().toLowerCase();
     if (!ident || !pwd) return null;
-    let student = STUDENTS[ident];
+    let student = students[ident];
     if (!student) {
-      student = Object.values(STUDENTS).find((s) => s.email === ident);
+      student = Object.values(students).find((s) => s.email === ident);
     }
     if (!student || student.password_hash !== pwd) return null;
     return { sub: student.username, username: student.username, email: student.email };
@@ -212,7 +232,9 @@
       exp: now + REFRESH_TOKEN_TTL,
       jti: refreshJti,
     });
-    REFRESH_TOKENS[refreshJti] = { client_id: clientId, scope, user, revoked: false };
+    const refreshStore = readStore(STORE_KEYS.refresh);
+    refreshStore[refreshJti] = { client_id: clientId, scope, user, revoked: false };
+    writeStore(STORE_KEYS.refresh, refreshStore);
     return {
       access_token: accessToken,
       token_type: "Bearer",
@@ -223,18 +245,24 @@
   }
 
   const OAuthMockServer = {
+    getClient(clientId) {
+      return CLIENTS[clientId] || null;
+    },
+
     registerStudent({ email, password_hash }) {
       const cleanEmail = String(email || "").trim().toLowerCase();
       const cleanHash = String(password_hash || "").trim().toLowerCase();
       if (!cleanEmail.includes("@") || !cleanEmail.split("@")[0]) {
-        return { ok: false, status: 400, body: { detail: "Correo institucional inválido" } };
+        return { ok: false, status: 400, headers: { "Content-Type": "application/json" }, body: { detail: "Correo institucional inválido" } };
       }
       if (!/^[0-9a-f]{64}$/.test(cleanHash)) {
-        return { ok: false, status: 400, body: { detail: "Hash SHA-256 inválido" } };
+        return { ok: false, status: 400, headers: { "Content-Type": "application/json" }, body: { detail: "Hash SHA-256 inválido" } };
       }
       const username = cleanEmail.split("@")[0];
-      STUDENTS[username] = { username, email: cleanEmail, password_hash: cleanHash };
-      return { ok: true, status: 200, body: { registered: true, username, email: cleanEmail } };
+      const students = readStore(STORE_KEYS.students);
+      students[username] = { username, email: cleanEmail, password_hash: cleanHash };
+      writeStore(STORE_KEYS.students, students);
+      return { ok: true, status: 200, headers: { "Content-Type": "application/json" }, body: { registered: true, username, email: cleanEmail } };
     },
 
     async authorizePost({
@@ -312,7 +340,8 @@
       }
 
       const code = randomToken(24);
-      AUTH_CODES[code] = {
+      const codes = readStore(STORE_KEYS.codes);
+      codes[code] = {
         client_id,
         redirect_uri,
         scope: scopeStr,
@@ -322,6 +351,7 @@
         expires_at: Date.now() + AUTH_CODE_TTL * 1000,
         used: false,
       };
+      writeStore(STORE_KEYS.codes, codes);
       return { ok: true, status: 302, body: { code, state: state || "" } };
     },
 
@@ -330,45 +360,48 @@
       const clientId = params.client_id || "";
       const clientSecret = params.client_secret || "";
       const client = CLIENTS[clientId];
-      if (!client) return oauthError(401, "invalid_client", "Cliente OAuth no registrado");
+      const stdHeaders = { "Content-Type": "application/json", "Cache-Control": "no-store" };
+      if (!client) return { ...oauthError(401, "invalid_client", "Cliente OAuth no registrado"), headers: stdHeaders };
 
       if (grantType === "authorization_code") {
-        const record = AUTH_CODES[params.code || ""];
-        if (!record) return oauthError(400, "invalid_grant", "Authorization code inexistente");
-        if (record.used) return oauthError(400, "invalid_grant", "Authorization code ya fue utilizado (un solo uso)");
-        if (Date.now() > record.expires_at) return oauthError(400, "invalid_grant", "Authorization code expirado");
+        const codes = readStore(STORE_KEYS.codes);
+        const record = codes[params.code || ""];
+        if (!record) return { ...oauthError(400, "invalid_grant", "Authorization code inexistente"), headers: stdHeaders };
+        if (record.used) return { ...oauthError(400, "invalid_grant", "Authorization code ya fue utilizado (un solo uso)"), headers: stdHeaders };
+        if (Date.now() > record.expires_at) return { ...oauthError(400, "invalid_grant", "Authorization code expirado"), headers: stdHeaders };
         if (record.client_id !== clientId || record.redirect_uri !== (params.redirect_uri || "")) {
-          return oauthError(400, "invalid_grant", "client_id o redirect_uri no coinciden con el authorization code");
+          return { ...oauthError(400, "invalid_grant", "client_id o redirect_uri no coinciden con el authorization code"), headers: stdHeaders };
         }
         if (client.client_type === "confidential" && clientSecret !== client.client_secret) {
-          return oauthError(401, "invalid_client", "client_secret inválido");
+          return { ...oauthError(401, "invalid_client", "client_secret inválido"), headers: stdHeaders };
         }
         if (record.code_challenge) {
           if (!params.code_verifier) {
-            return oauthError(400, "invalid_request", "Falta code_verifier para flujo PKCE");
+            return { ...oauthError(400, "invalid_request", "Falta code_verifier para flujo PKCE"), headers: stdHeaders };
           }
           const computed = await computeS256Challenge(params.code_verifier);
           if (computed !== record.code_challenge) {
-            return oauthError(400, "invalid_grant", "code_verifier inválido: no coincide con code_challenge (S256)");
+            return { ...oauthError(400, "invalid_grant", "code_verifier inválido: no coincide con code_challenge (S256)"), headers: stdHeaders };
           }
         }
         record.used = true;
+        writeStore(STORE_KEYS.codes, codes);
         const pair = await issueUserTokenPair(clientId, record.scope, record.user);
-        return { ok: true, status: 200, body: pair };
+        return { ok: true, status: 200, headers: stdHeaders, body: pair };
       }
 
       if (grantType === "client_credentials") {
         if (!client.allowed_grants.includes("client_credentials")) {
-          return oauthError(400, "unauthorized_client", "Este cliente no tiene permitido client_credentials");
+          return { ...oauthError(400, "unauthorized_client", "Este cliente no tiene permitido client_credentials"), headers: stdHeaders };
         }
         if (clientSecret !== client.client_secret) {
-          return oauthError(401, "invalid_client", "client_secret inválido");
+          return { ...oauthError(401, "invalid_client", "client_secret inválido"), headers: stdHeaders };
         }
         let scopeStr = "";
         try {
           scopeStr = validateScopes(params.scope || "", client.scopes).join(" ");
         } catch (err) {
-          return oauthError(400, "invalid_scope", err.message);
+          return { ...oauthError(400, "invalid_scope", err.message), headers: stdHeaders };
         }
         const now = Math.floor(Date.now() / 1000);
         const accessToken = await signJwt({
@@ -384,96 +417,104 @@
         return {
           ok: true,
           status: 200,
+          headers: stdHeaders,
           body: { access_token: accessToken, token_type: "Bearer", expires_in: ACCESS_TOKEN_TTL, scope: scopeStr },
         };
       }
 
       if (grantType === "password") {
         if (!client.allowed_grants.includes("password")) {
-          return oauthError(400, "unauthorized_client", "Este cliente no tiene permitido grant_type=password");
+          return { ...oauthError(400, "unauthorized_client", "Este cliente no tiene permitido grant_type=password"), headers: stdHeaders };
         }
         const student = authenticateStudent(params.username, params.password);
         if (!student) {
-          return oauthError(401, "invalid_grant", "Credenciales de usuario inválidas (ROPC)");
+          return { ...oauthError(401, "invalid_grant", "Credenciales de usuario inválidas (ROPC)"), headers: stdHeaders };
         }
         let scopeStr = "";
         try {
           scopeStr = validateScopes(params.scope || "", client.scopes).join(" ");
         } catch (err) {
-          return oauthError(400, "invalid_scope", err.message);
+          return { ...oauthError(400, "invalid_scope", err.message), headers: stdHeaders };
         }
         const pair = await issueUserTokenPair(clientId, scopeStr, student);
-        return { ok: true, status: 200, body: pair };
+        return { ok: true, status: 200, headers: stdHeaders, body: pair };
       }
 
       if (grantType === "urn:ietf:params:oauth:grant-type:device_code") {
         if (!client.allowed_grants.includes("urn:ietf:params:oauth:grant-type:device_code")) {
-          return oauthError(400, "unauthorized_client", "Este cliente no tiene permitido Device Code");
+          return { ...oauthError(400, "unauthorized_client", "Este cliente no tiene permitido Device Code"), headers: stdHeaders };
         }
-        const rec = DEVICE_CODES[params.device_code || ""];
+        const devices = readStore(STORE_KEYS.device);
+        const rec = devices[params.device_code || ""];
         if (!rec || rec.client_id !== clientId) {
-          return oauthError(400, "invalid_grant", "device_code inexistente o no pertenece al cliente");
+          return { ...oauthError(400, "invalid_grant", "device_code inexistente o no pertenece al cliente"), headers: stdHeaders };
         }
         const now = Date.now();
-        if (now > rec.expires_at) return oauthError(400, "expired_token", "El device_code ha expirado");
-        if (rec.status === "denied") return oauthError(400, "access_denied", "El usuario rechazó la autorización del dispositivo");
-        if (rec.status === "consumed") return oauthError(400, "invalid_grant", "El device_code ya fue canjeado");
+        if (now > rec.expires_at) return { ...oauthError(400, "expired_token", "El device_code ha expirado"), headers: stdHeaders };
+        if (rec.status === "denied") return { ...oauthError(400, "access_denied", "El usuario rechazó la autorización del dispositivo"), headers: stdHeaders };
+        if (rec.status === "consumed") return { ...oauthError(400, "invalid_grant", "El device_code ya fue canjeado"), headers: stdHeaders };
         if (rec.status === "pending") {
           const elapsedSec = (now - rec.last_poll_at) / 1000;
           rec.last_poll_at = now;
+          writeStore(STORE_KEYS.device, devices);
           if (elapsedSec < rec.interval) {
-            return oauthError(
-              400,
-              "slow_down",
-              `Polling demasiado rápido (${elapsedSec.toFixed(1)}s). Espera al menos ${rec.interval}s.`
-            );
+            return {
+              ...oauthError(400, "slow_down", `Polling demasiado rápido (${elapsedSec.toFixed(1)}s). Espera al menos ${rec.interval}s.`),
+              headers: stdHeaders,
+            };
           }
-          return oauthError(400, "authorization_pending", "El usuario aún no ha autorizado el user_code en /device");
+          return { ...oauthError(400, "authorization_pending", "El usuario aún no ha autorizado el user_code en /device"), headers: stdHeaders };
         }
         rec.status = "consumed";
+        writeStore(STORE_KEYS.device, devices);
         const pair = await issueUserTokenPair(clientId, rec.scope, rec.user);
-        return { ok: true, status: 200, body: pair };
+        return { ok: true, status: 200, headers: stdHeaders, body: pair };
       }
 
-      return oauthError(400, "unsupported_grant_type", "grant_type no soportado");
+      return { ...oauthError(400, "unsupported_grant_type", "grant_type no soportado"), headers: stdHeaders };
     },
 
     async refreshPost({ refresh_token }) {
+      const stdHeaders = { "Content-Type": "application/json", "Cache-Control": "no-store" };
       const tok = String(refresh_token || "").trim();
-      if (!tok) return oauthError(400, "invalid_request", "Falta el parámetro refresh_token");
+      if (!tok) return { ...oauthError(400, "invalid_request", "Falta el parámetro refresh_token"), headers: stdHeaders };
       let payload;
       try {
         payload = await verifyJwt(tok);
       } catch (err) {
-        return oauthError(401, "invalid_grant", `refresh_token inválido: ${err.message}`);
+        return { ...oauthError(401, "invalid_grant", `refresh_token inválido: ${err.message}`), headers: stdHeaders };
       }
       if (payload.token_type !== "refresh") {
-        return oauthError(400, "invalid_grant", "El token enviado no es un refresh_token");
+        return { ...oauthError(400, "invalid_grant", "El token enviado no es un refresh_token"), headers: stdHeaders };
       }
-      const stored = REFRESH_TOKENS[payload.jti];
+      const refreshStore = readStore(STORE_KEYS.refresh);
+      const stored = refreshStore[payload.jti];
       if (!stored || stored.revoked) {
-        return oauthError(401, "invalid_grant", "refresh_token revocado o ya rotado");
+        return { ...oauthError(401, "invalid_grant", "refresh_token revocado o ya rotado"), headers: stdHeaders };
       }
       stored.revoked = true;
+      writeStore(STORE_KEYS.refresh, refreshStore);
       const pair = await issueUserTokenPair(stored.client_id, stored.scope, stored.user);
-      return { ok: true, status: 200, body: pair };
+      return { ok: true, status: 200, headers: stdHeaders, body: pair };
     },
 
     deviceCodePost({ client_id, scope }) {
+      const stdHeaders = { "Content-Type": "application/json", "Cache-Control": "no-store" };
       const client = CLIENTS[client_id];
       if (!client || !client.allowed_grants.includes("urn:ietf:params:oauth:grant-type:device_code")) {
-        return oauthError(401, "invalid_client", "Cliente no autorizado para Device Code");
+        return { ...oauthError(401, "invalid_client", "Cliente no autorizado para Device Code"), headers: stdHeaders };
       }
       let scopeStr = "";
       try {
         scopeStr = validateScopes(scope || "", client.scopes).join(" ");
       } catch (err) {
-        return oauthError(400, "invalid_scope", err.message);
+        return { ...oauthError(400, "invalid_scope", err.message), headers: stdHeaders };
       }
       const deviceCode = randomToken(24);
       const userCode = generateUserCode();
       const verificationUri = `${global.location.origin}${global.location.pathname}#/device`;
-      DEVICE_CODES[deviceCode] = {
+      const devices = readStore(STORE_KEYS.device);
+      devices[deviceCode] = {
         device_code: deviceCode,
         user_code: userCode,
         client_id,
@@ -484,9 +525,11 @@
         last_poll_at: 0,
         user: null,
       };
+      writeStore(STORE_KEYS.device, devices);
       return {
         ok: true,
         status: 200,
+        headers: stdHeaders,
         body: {
           device_code: deviceCode,
           user_code: userCode,
@@ -504,35 +547,58 @@
         return { ok: false, status: 401, body: { detail: "Credenciales inválidas. Verifica tu estudiante y hash SHA-256." } };
       }
       const codeUpper = String(user_code || "").trim().toUpperCase();
-      const rec = Object.values(DEVICE_CODES).find((r) => r.user_code === codeUpper);
+      const devices = readStore(STORE_KEYS.device);
+      const rec = Object.values(devices).find((r) => r.user_code === codeUpper);
       if (!rec) return { ok: false, status: 400, body: { detail: "user_code no encontrado." } };
       if (Date.now() > rec.expires_at) return { ok: false, status: 400, body: { detail: "El código ha expirado." } };
       if (action === "deny") {
         rec.status = "denied";
+        writeStore(STORE_KEYS.device, devices);
         return { ok: true, status: 200, body: { status: "denied", message: "Autorización rechazada." } };
       }
       rec.status = "authorized";
       rec.user = student;
+      writeStore(STORE_KEYS.device, devices);
       return { ok: true, status: 200, body: { status: "authorized", message: "¡Dispositivo autorizado! Ya puedes hacer polling en POST /token." } };
     },
 
     async resourceApiGet(path, headers = {}) {
       const auth = headers.Authorization || headers.authorization || "";
       if (!auth) {
-        return { ok: false, status: 401, body: { detail: "Falta el header Authorization: Bearer <access_token>" } };
+        return {
+          ok: false,
+          status: 401,
+          headers: { "Content-Type": "application/json", "WWW-Authenticate": "Bearer" },
+          body: { detail: "Falta el header Authorization: Bearer <access_token>" },
+        };
       }
       const parts = auth.split(" ");
       if (parts.length !== 2 || parts[0].toLowerCase() !== "bearer" || !parts[1].trim()) {
-        return { ok: false, status: 401, body: { detail: "Formato inválido. Se espera: Authorization: Bearer <token>" } };
+        return {
+          ok: false,
+          status: 401,
+          headers: { "Content-Type": "application/json", "WWW-Authenticate": "Bearer" },
+          body: { detail: "Formato inválido. Se espera: Authorization: Bearer <token>" },
+        };
       }
       let payload;
       try {
         payload = await verifyJwt(parts[1].trim());
       } catch (err) {
-        return { ok: false, status: 401, body: { detail: `access_token inválido: ${err.message}` } };
+        return {
+          ok: false,
+          status: 401,
+          headers: { "Content-Type": "application/json", "WWW-Authenticate": 'Bearer error="invalid_token"' },
+          body: { detail: `access_token inválido: ${err.message}` },
+        };
       }
       if (payload.token_type !== "access") {
-        return { ok: false, status: 401, body: { detail: "Solo se aceptan access_token en este endpoint" } };
+        return {
+          ok: false,
+          status: 401,
+          headers: { "Content-Type": "application/json", "WWW-Authenticate": 'Bearer error="invalid_token"' },
+          body: { detail: "Solo se aceptan access_token en este endpoint" },
+        };
       }
       const tokenScopes = String(payload.scope || "").split(/\s+/).filter(Boolean);
       const requiredScope = path.includes("profile") ? "profile:read" : "products:read";
@@ -540,6 +606,7 @@
         return {
           ok: false,
           status: 403,
+          headers: { "Content-Type": "application/json" },
           body: { detail: `Scope insuficiente. Se requiere '${requiredScope}', token tiene: '${payload.scope || ""}'` },
         };
       }
@@ -547,6 +614,7 @@
         return {
           ok: true,
           status: 200,
+          headers: { "Content-Type": "application/json" },
           body: {
             username: payload.username || payload.sub,
             email: payload.email || "",
@@ -560,6 +628,7 @@
       return {
         ok: true,
         status: 200,
+        headers: { "Content-Type": "application/json" },
         body: {
           products: SAMPLE_PRODUCTS,
           total: SAMPLE_PRODUCTS.length,
