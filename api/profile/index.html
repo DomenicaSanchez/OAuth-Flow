@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="es" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OAuth 2.0 Lab</title>
+  <link rel="stylesheet" href="../../styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <span class="logo">O2</span>
+        <span class="brand-title">OAuth 2.0 Lab</span>
+      </div>
+
+      <nav class="nav-tabs" aria-label="Navegación principal">
+        <a class="nav-tab active" href="../../" data-tab="labs" data-nav-route="">Labs</a>
+        <a class="nav-tab" href="../../herramientas/" data-tab="tools" data-nav-route="herramientas">Herramientas</a>
+      </nav>
+
+      <div class="topbar-actions">
+        <button id="btn-open-student" class="btn btn-secondary btn-sm" type="button">
+          <span id="student-btn-label">Configurar estudiante</span>
+        </button>
+        <button id="btn-theme-toggle" class="btn-icon" type="button" title="Cambiar tema claro/oscuro" aria-label="Cambiar tema">
+          <span id="theme-icon">☀️</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- PESTAÑA 1: LABS -->
+    <section id="tab-labs" class="tab-panel active">
+      <!-- Vista Cuadrícula de 6 Labs -->
+      <div id="labs-grid-view">
+        <div class="section-head">
+          <div>
+            <h1>Laboratorios OAuth 2.0</h1>
+            <p class="muted">Selecciona un flujo para practicar paso a paso en el navegador.</p>
+          </div>
+        </div>
+
+        <div class="lab-grid">
+          <article class="lab-card" data-lab="lab2">
+            <div class="lab-card-top">
+              <span class="badge badge-green">Recomendado · Mi escenario</span>
+              <span class="muted text-xs">S256 + /refresh</span>
+            </div>
+            <h3>Authorization Code + PKCE</h3>
+            <p>Cliente público con <code>code_challenge</code>, <code>code_verifier</code> y <code>POST /refresh</code>.</p>
+            <button class="btn btn-primary btn-sm open-lab-btn" data-lab="lab2" type="button">Abrir Lab</button>
+          </article>
+
+          <article class="lab-card" data-lab="lab1">
+            <div class="lab-card-top">
+              <span class="badge badge-blue">Confidencial</span>
+              <span class="muted text-xs">client_secret</span>
+            </div>
+            <h3>Authorization Code</h3>
+            <p>Flujo tradicional con <code>client_secret</code> en back-channel y <code>refresh_token</code>.</p>
+            <button class="btn btn-primary btn-sm open-lab-btn" data-lab="lab1" type="button">Abrir Lab</button>
+          </article>
+
+          <article class="lab-card" data-lab="lab3">
+            <div class="lab-card-top">
+              <span class="badge badge-amber">M2M</span>
+              <span class="muted text-xs">Sin usuario</span>
+            </div>
+            <h3>Client Credentials</h3>
+            <p>Comunicación máquina a máquina sin usuario ni <code>refresh_token</code>.</p>
+            <button class="btn btn-primary btn-sm open-lab-btn" data-lab="lab3" type="button">Abrir Lab</button>
+          </article>
+
+          <article class="lab-card" data-lab="lab6">
+            <div class="lab-card-top">
+              <span class="badge badge-blue">RFC 8628</span>
+              <span class="muted text-xs">/device + polling</span>
+            </div>
+            <h3>Device Code</h3>
+            <p>Dispositivos sin navegador: <code>user_code</code> en <code>/device</code> y polling.</p>
+            <button class="btn btn-primary btn-sm open-lab-btn" data-lab="lab6" type="button">Abrir Lab</button>
+          </article>
+
+          <article class="lab-card lab-card-deprecated" data-lab="lab4">
+            <div class="lab-card-top">
+              <span class="badge badge-red">DEPRECATED</span>
+              <span class="muted text-xs">Fragmento #</span>
+            </div>
+            <h3>Implicit Flow</h3>
+            <p>Devuelve <code>access_token</code> en el fragmento <code>#</code> de la URL.</p>
+            <button class="btn btn-danger btn-sm open-lab-btn" data-lab="lab4" type="button">Abrir Lab</button>
+          </article>
+
+          <article class="lab-card lab-card-deprecated" data-lab="lab5">
+            <div class="lab-card-top">
+              <span class="badge badge-red">DEPRECATED</span>
+              <span class="muted text-xs">grant_type=password</span>
+            </div>
+            <h3>Resource Owner Password</h3>
+            <p>El cliente recibe usuario y contraseña directamente en <code>/token</code>.</p>
+            <button class="btn btn-danger btn-sm open-lab-btn" data-lab="lab5" type="button">Abrir Lab</button>
+          </article>
+        </div>
+      </div>
+
+      <!-- Vista Detalle del Lab (2 columnas) -->
+      <div id="lab-detail-view" class="hidden"></div>
+    </section>
+
+    <!-- VISTA DE ENDPOINT SEPARADO (Hash Routing: #/authorize, #/callback, #/token, etc.) -->
+    <section id="tab-endpoint" class="tab-panel"></section>
+
+    <!-- PESTAÑA 2: HERRAMIENTAS (una a la vez) -->
+    <section id="tab-tools" class="tab-panel">
+      <div class="tools-nav" role="tablist">
+        <button class="tool-pill active" data-tool="pkce" type="button">Generador PKCE</button>
+        <button class="tool-pill" data-tool="jwt" type="button">Decodificador JWT</button>
+        <button class="tool-pill" data-tool="sha" type="button">Calculadora SHA-256</button>
+        <button class="tool-pill" data-tool="snippets" type="button">cURL / Python</button>
+        <button class="tool-pill" data-tool="ref" type="button">Referencia rápida</button>
+      </div>
+
+      <!-- Tool 1: PKCE -->
+      <article id="tool-panel-pkce" class="tool-panel active card">
+        <div class="card-head">
+          <div>
+            <h2>Generador PKCE (S256)</h2>
+            <p class="muted">Genera <code>code_verifier</code> (43–128 chars) y <code>code_challenge</code> en <code>Base64URL(SHA-256)</code>.</p>
+          </div>
+        </div>
+        <div class="inline-row">
+          <label for="tool-pkce-len">Longitud</label>
+          <input id="tool-pkce-len" type="number" min="43" max="128" value="64" class="input-sm" />
+          <button id="btn-gen-pkce" class="btn btn-primary btn-sm" type="button">Generar Par PKCE</button>
+        </div>
+        <div class="field-group">
+          <div class="field-head">
+            <label for="tool-pkce-verifier">code_verifier</label>
+            <button class="btn-copy" data-copy-target="tool-pkce-verifier" type="button">Copiar</button>
+          </div>
+          <textarea id="tool-pkce-verifier" rows="2" readonly></textarea>
+        </div>
+        <div class="field-group">
+          <div class="field-head">
+            <label for="tool-pkce-challenge">code_challenge (S256)</label>
+            <button class="btn-copy" data-copy-target="tool-pkce-challenge" type="button">Copiar</button>
+          </div>
+          <textarea id="tool-pkce-challenge" rows="2" readonly></textarea>
+        </div>
+      </article>
+
+      <!-- Tool 2: JWT -->
+      <article id="tool-panel-jwt" class="tool-panel card">
+        <div class="card-head">
+          <div>
+            <h2>Decodificador JWT</h2>
+            <p class="muted">Inspecciona Header, Payload, <code>iat</code>/<code>exp</code>, estado y <code>scope</code>.</p>
+          </div>
+          <div class="inline-row">
+            <button id="btn-load-access-jwt" class="btn btn-secondary btn-sm" type="button">Cargar Access Token</button>
+            <button id="btn-load-refresh-jwt" class="btn btn-secondary btn-sm" type="button">Cargar Refresh Token</button>
+          </div>
+        </div>
+        <textarea id="tool-jwt-input" rows="3" placeholder="Pega aquí un JWT (access_token o refresh_token)..."></textarea>
+        <div class="jwt-meta">
+          <span id="jwt-status-badge" class="badge">Esperando token</span>
+          <span id="jwt-scope-badge" class="badge">scope: —</span>
+          <span id="jwt-times" class="muted text-xs"></span>
+        </div>
+        <div class="two-col-equal">
+          <div>
+            <h4 class="sub-label">Header</h4>
+            <pre id="jwt-header-out">{}</pre>
+          </div>
+          <div>
+            <h4 class="sub-label">Payload</h4>
+            <pre id="jwt-payload-out">{}</pre>
+          </div>
+        </div>
+      </article>
+
+      <!-- Tool 3: SHA-256 -->
+      <article id="tool-panel-sha" class="tool-panel card">
+        <div class="card-head">
+          <div>
+            <h2>Calculadora SHA-256</h2>
+            <p class="muted">Fórmula de clase: <code>SHA256("DEVSECGR2SW" + email + codigo_unico)</code>.</p>
+          </div>
+        </div>
+        <div class="form-grid-3">
+          <div>
+            <label for="tool-sha-prefix">Prefijo</label>
+            <input id="tool-sha-prefix" type="text" value="DEVSECGR2SW" readonly />
+          </div>
+          <div>
+            <label for="tool-sha-email">Correo institucional</label>
+            <input id="tool-sha-email" type="text" placeholder="nombre.apellido@epn.edu.ec" />
+          </div>
+          <div>
+            <label for="tool-sha-codigo">Código único</label>
+            <input id="tool-sha-codigo" type="password" placeholder="202012345" />
+          </div>
+        </div>
+        <div class="field-group">
+          <div class="field-head">
+            <label for="tool-sha-output">Password SHA-256 (hex minúsculas)</label>
+            <button class="btn-copy" data-copy-target="tool-sha-output" type="button">Copiar</button>
+          </div>
+          <input id="tool-sha-output" type="text" readonly />
+        </div>
+      </article>
+
+      <!-- Tool 4: cURL / Python -->
+      <article id="tool-panel-snippets" class="tool-panel card">
+        <div class="card-head">
+          <div>
+            <h2>Generador cURL / Python</h2>
+            <p class="muted">Plantillas listas para copiar y probar cada endpoint OAuth 2.0.</p>
+          </div>
+          <div class="inline-row">
+            <button id="btn-sync-snippets" class="btn btn-secondary btn-sm" type="button">Sincronizar Lab</button>
+            <select id="snippet-lang" class="input-sm">
+              <option value="curl">cURL</option>
+              <option value="python">Python (requests)</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-grid-4">
+          <div><label>client_id</label><input id="snip-client-id" type="text" value="lab-pkce-client" /></div>
+          <div><label>client_secret</label><input id="snip-client-secret" type="text" placeholder="(vacío en PKCE)" /></div>
+          <div><label>code</label><input id="snip-code" type="text" value="AUTH_CODE_AQUI" /></div>
+          <div><label>code_verifier</label><input id="snip-verifier" type="text" value="CODE_VERIFIER_AQUI" /></div>
+          <div><label>device_code</label><input id="snip-device-code" type="text" value="DEVICE_CODE_AQUI" /></div>
+          <div><label>password (SHA-256)</label><input id="snip-password" type="text" value="HASH_SHA256_AQUI" /></div>
+          <div><label>refresh_token</label><input id="snip-refresh" type="text" value="REFRESH_TOKEN_AQUI" /></div>
+          <div><label>access_token</label><input id="snip-access" type="text" value="ACCESS_TOKEN_AQUI" /></div>
+        </div>
+        <div class="snippet-tabs">
+          <button class="snip-ep-btn active" data-ep="authorize" type="button">GET /authorize</button>
+          <button class="snip-ep-btn" data-ep="token" type="button">POST /token</button>
+          <button class="snip-ep-btn" data-ep="implicit" type="button">Implicit</button>
+          <button class="snip-ep-btn" data-ep="ropc" type="button">ROPC</button>
+          <button class="snip-ep-btn" data-ep="device_code" type="button">POST /device/code</button>
+          <button class="snip-ep-btn" data-ep="device_verify" type="button">POST /device</button>
+          <button class="snip-ep-btn" data-ep="device_poll" type="button">Device Poll</button>
+          <button class="snip-ep-btn" data-ep="refresh" type="button">POST /refresh</button>
+          <button class="snip-ep-btn" data-ep="profile" type="button">GET /api/profile</button>
+          <button class="snip-ep-btn" data-ep="products" type="button">GET /api/products</button>
+        </div>
+        <div class="field-group">
+          <div class="field-head">
+            <span id="snippet-title" class="muted text-xs">Snippet</span>
+            <button class="btn-copy" data-copy-target="snippet-output" type="button">Copiar</button>
+          </div>
+          <pre id="snippet-output"></pre>
+        </div>
+      </article>
+
+      <!-- Tool 5: Referencia rápida -->
+      <article id="tool-panel-ref" class="tool-panel card">
+        <div class="card-head">
+          <div>
+            <h2>Referencia rápida OAuth 2.0</h2>
+            <p class="muted">Parámetros esenciales y códigos HTTP más evaluados.</p>
+          </div>
+        </div>
+        <div class="two-col-equal">
+          <div>
+            <h4 class="sub-label">Parámetros clave</h4>
+            <table class="data-table">
+              <thead><tr><th>Parámetro</th><th>Uso</th></tr></thead>
+              <tbody>
+                <tr><td><code>response_type</code></td><td><code>code</code> (Auth Code) o <code>token</code> (Implicit).</td></tr>
+                <tr><td><code>state</code></td><td>Valor aleatorio anti-CSRF validado en callback.</td></tr>
+                <tr><td><code>code_challenge</code></td><td><code>Base64URL(SHA-256(code_verifier))</code> con <code>S256</code>.</td></tr>
+                <tr><td><code>code_verifier</code></td><td>Secreto efímero (43–128 chars) enviado en <code>POST /token</code>.</td></tr>
+                <tr><td><code>grant_type</code></td><td><code>authorization_code</code>, <code>client_credentials</code>, <code>password</code> o <code>device_code</code>.</td></tr>
+                <tr><td><code>scope</code></td><td>Permisos separados por espacio (<code>profile:read products:read</code>).</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div>
+            <h4 class="sub-label">Códigos HTTP</h4>
+            <table class="data-table">
+              <thead><tr><th>Código</th><th>Significado</th></tr></thead>
+              <tbody>
+                <tr><td><span class="badge badge-green">200 OK</span></td><td>Token emitido o recurso de API devuelto.</td></tr>
+                <tr><td><span class="badge badge-blue">302 Found</span></td><td>Redirección desde <code>/authorize</code> al <code>redirect_uri</code>.</td></tr>
+                <tr><td><span class="badge badge-red">400 Bad Request</span></td><td><code>invalid_grant</code>, <code>code_verifier</code> erróneo o <code>authorization_pending</code>.</td></tr>
+                <tr><td><span class="badge badge-red">401 Unauthorized</span></td><td>Falta Bearer token, expirado, firma inválida o secreto erróneo.</td></tr>
+                <tr><td><span class="badge badge-red">403 Forbidden</span></td><td>Token válido pero sin el <code>scope</code> requerido.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </article>
+    </section>
+  </main>
+
+  <footer class="static-note">
+    Simulación estática en navegador (compatible con GitHub Pages). Para enviar peticiones <code>POST</code> reales desde <code>curl</code> o Postman, ejecuta el servidor en <code>backend_local/</code>.
+  </footer>
+
+  <!-- Modal reutilizable (Estudiante /authorize /device) -->
+  <div id="oauth-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3 id="modal-title">Modal</h3>
+        <button id="modal-close" class="btn btn-secondary btn-sm" type="button">Cerrar</button>
+      </div>
+      <div id="modal-body"></div>
+    </div>
+  </div>
+
+  <script src="../../mock_servers.js"></script>
+  <script src="../../app.js"></script>
+</body>
+</html>

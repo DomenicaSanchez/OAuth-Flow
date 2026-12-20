@@ -442,36 +442,73 @@ function openOAuthModal(title, htmlContent) {
   document.getElementById("oauth-modal").classList.remove("hidden");
 }
 
-/* ---------- Hash Router ---------- */
-function parseHashRoute() {
-  const raw = window.location.hash || "#/labs";
-  const withoutHash = raw.startsWith("#") ? raw.slice(1) : raw;
-  // Soporta #/callback#access_token=... (Implicit) y #/ruta?query=...
-  const secondHashIdx = withoutHash.indexOf("#");
-  let pathAndQuery = withoutHash;
-  let fragmentStr = "";
-  if (secondHashIdx !== -1) {
-    pathAndQuery = withoutHash.slice(0, secondHashIdx);
-    fragmentStr = withoutHash.slice(secondHashIdx + 1);
+/* ---------- Detección automática de basePath + Enrutador real ---------- */
+const KNOWN_ROUTES = [
+  "/device/code",
+  "/api/profile",
+  "/api/products",
+  "/authorize",
+  "/callback",
+  "/token",
+  "/refresh",
+  "/device",
+  "/herramientas",
+  "/tools",
+  "/labs",
+];
+
+function detectBasePathAndRoute() {
+  let pathname = window.location.pathname || "/";
+  if (pathname.endsWith("/index.html")) pathname = pathname.slice(0, -"index.html".length);
+  const trimmed = pathname.endsWith("/") && pathname.length > 1 ? pathname.slice(0, -1) : pathname;
+
+  for (const r of KNOWN_ROUTES) {
+    if (trimmed.endsWith(r)) {
+      const base = trimmed.slice(0, trimmed.length - r.length) || "/";
+      const basePath = base.endsWith("/") ? base : `${base}/`;
+      return { basePath, routePath: r };
+    }
   }
-  const qIdx = pathAndQuery.indexOf("?");
-  const path = (qIdx === -1 ? pathAndQuery : pathAndQuery.slice(0, qIdx)) || "/labs";
-  const queryStr = qIdx === -1 ? "" : pathAndQuery.slice(qIdx + 1);
+  const basePath = pathname.endsWith("/") ? pathname : `${pathname}/`;
+  return { basePath, routePath: "/labs" };
+}
+
+const { basePath: BASE_PATH, routePath: INITIAL_ROUTE } = detectBasePathAndRoute();
+window.__OAUTH_BASE_PATH__ = BASE_PATH;
+
+function appUrl(target = "") {
+  const clean = String(target || "").replace(/^\/+/, "");
+  if (!clean || clean === "labs") return BASE_PATH;
+  const qIdx = clean.indexOf("?");
+  const hIdx = clean.indexOf("#");
+  const cutCandidates = [qIdx, hIdx].filter((i) => i !== -1);
+  const cut = cutCandidates.length ? Math.min(...cutCandidates) : clean.length;
+  const routePart = clean.slice(0, cut).replace(/\/+$/, "");
+  const rest = clean.slice(cut);
+  return `${BASE_PATH}${routePart}/${rest}`;
+}
+
+function parseCurrentRoute() {
+  const { routePath } = detectBasePathAndRoute();
+  const fragRaw = (window.location.hash || "").replace(/^#/, "");
   return {
-    path,
-    query: new URLSearchParams(queryStr),
-    fragment: new URLSearchParams(fragmentStr),
-    rawHash: raw,
+    path: routePath,
+    query: new URLSearchParams(window.location.search),
+    fragment: new URLSearchParams(fragRaw),
+    fullRelativeUrl: `${window.location.pathname}${window.location.search}${window.location.hash}`,
   };
 }
 
 function routeApp() {
-  const { path, query, fragment } = parseHashRoute();
+  const { path, query, fragment } = parseCurrentRoute();
   const labsSec = document.getElementById("tab-labs");
   const toolsSec = document.getElementById("tab-tools");
   const epSec = document.getElementById("tab-endpoint");
 
-  document.querySelectorAll(".nav-tab").forEach((t) => t.classList.remove("active"));
+  document.querySelectorAll(".nav-tab[data-nav-route]").forEach((a) => {
+    a.setAttribute("href", appUrl(a.dataset.navRoute));
+    a.classList.remove("active");
+  });
   [labsSec, toolsSec, epSec].forEach((s) => s.classList.remove("active"));
 
   if (path === "/herramientas" || path === "/tools") {
@@ -494,7 +531,7 @@ function routeApp() {
     return;
   }
 
-  // Vistas de endpoints separados
+  // Vistas de endpoints separados (rutas reales)
   document.querySelector('.nav-tab[data-tab="labs"]')?.classList.add("active");
   epSec.classList.add("active");
 
@@ -507,11 +544,11 @@ function routeApp() {
   if (path === "/api/profile") return renderResourceApiPage("/api/profile");
   if (path === "/api/products") return renderResourceApiPage("/api/products");
 
-  window.location.hash = "#/labs";
+  window.location.replace(appUrl(""));
 }
 
 /* ---------- Helper de barra URL + Panel de Pistas/cURL por Endpoint ---------- */
-function renderEndpointShell({ method, simulatedUrl, rawHashRoute, leftHtml, epKey, hints, curlCmd }) {
+function renderEndpointShell({ method, simulatedUrl, newTabUrl, leftHtml, epKey, hints, curlCmd }) {
   const hLvl = appState.endpointHints[epKey] || 0;
   const hLabel = hLvl === 0 ? "Pista 1" : hLvl === 1 ? "Pista 2" : hLvl === 2 ? "Ver solución" : "Ocultar pista";
   const mCls = method === "GET" ? "method-get" : "method-post";
@@ -519,10 +556,10 @@ function renderEndpointShell({ method, simulatedUrl, rawHashRoute, leftHtml, epK
   return `
     <div class="lab-detail-header">
       <div class="lab-detail-title">
-        <a class="btn btn-secondary btn-sm" href="#/labs">← Volver al Lab</a>
-        <span class="muted text-xs">Flujo secuencial por endpoint</span>
+        <a class="btn btn-secondary btn-sm" href="${escapeHtml(appUrl(""))}">← Volver al Lab</a>
+        <span class="muted text-xs">Ruta real: <code>${escapeHtml(window.location.pathname)}</code></span>
       </div>
-      <a class="btn btn-secondary btn-sm" href="${escapeHtml(rawHashRoute)}" target="_blank" rel="noopener">Abrir en nueva pestaña ↗</a>
+      <a class="btn btn-secondary btn-sm" href="${escapeHtml(newTabUrl)}" target="_blank" rel="noopener">Abrir en nueva pestaña ↗</a>
     </div>
 
     <div class="url-bar">
@@ -607,13 +644,13 @@ function renderAuthorizePage(query) {
   document.getElementById("tab-endpoint").innerHTML = renderEndpointShell({
     method: "GET",
     simulatedUrl: simUrl,
-    rawHashRoute: `#/authorize?${qs.toString()}`,
+    newTabUrl: appUrl(`authorize?${qs.toString()}`),
     leftHtml,
     epKey: "authorize",
     hints: [
       "Pista 1: /authorize recibe response_type, client_id, redirect_uri, scope y state (y code_challenge en PKCE).",
       "Pista 2: La contraseña es el SHA-256 hex en minúsculas de 'DEVSECGR2SW' + correo + código único.",
-      "Solución: Ingresa tu usuario y hash SHA-256 y pulsa Autorizar; el servidor te redirigirá a #/callback.",
+      "Solución: Ingresa tu usuario y hash SHA-256 y pulsa Autorizar; el servidor te redirigirá a callback/.",
     ],
     curlCmd,
   });
@@ -652,7 +689,7 @@ window.submitEndpointAuthorize = async function (qsStr) {
     appState.labs.lab4.expiresIn = f.expires_in;
     appState.labs.lab4.grantedScope = f.scope;
     saveLabState();
-    window.location.hash = `#/callback#${fragQs}`;
+    window.location.href = appUrl(`callback#${fragQs}`);
     return;
   }
 
@@ -660,7 +697,7 @@ window.submitEndpointAuthorize = async function (qsStr) {
   const labKey = params.get("client_id") === "lab-pkce-client" ? "lab2" : "lab1";
   appState.labs[labKey].code = res.body.code;
   saveLabState();
-  window.location.hash = `#/callback?${cbQs}`;
+  window.location.href = appUrl(`callback?${cbQs}`);
 };
 
 /* ---------- 2. Vista /callback ---------- */
@@ -692,8 +729,8 @@ function renderCallbackPage(query, fragment) {
         <div><strong>refresh_token:</strong> <code>NO EMITIDO en Implicit</code> · <strong>state:</strong> <code>${escapeHtml(state)}</code></div>
       </div>
       <div class="inline-row" style="margin-top:1rem;margin-bottom:0">
-        <a class="btn btn-green btn-sm" href="#/api/profile">Ir a GET /api/profile</a>
-        <a class="btn btn-secondary btn-sm" href="#/api/profile" target="_blank" rel="noopener">Abrir /api/profile en nueva pestaña ↗</a>
+        <a class="btn btn-green btn-sm" href="${escapeHtml(appUrl("api/profile"))}">Ir a GET /api/profile</a>
+        <a class="btn btn-secondary btn-sm" href="${escapeHtml(appUrl("api/profile"))}" target="_blank" rel="noopener">Abrir /api/profile en nueva pestaña ↗</a>
       </div>`
     : `
       <div class="card-head">
@@ -712,14 +749,14 @@ function renderCallbackPage(query, fragment) {
         <input type="text" value="${escapeHtml(state)}" readonly />
       </div>
       <div class="inline-row" style="margin-top:1rem;margin-bottom:0">
-        <a class="btn btn-primary btn-sm" href="#/token">Ir a POST /token</a>
-        <a class="btn btn-secondary btn-sm" href="#/token" target="_blank" rel="noopener">Abrir POST /token en nueva pestaña ↗</a>
+        <a class="btn btn-primary btn-sm" href="${escapeHtml(appUrl("token"))}">Ir a POST /token</a>
+        <a class="btn btn-secondary btn-sm" href="${escapeHtml(appUrl("token"))}" target="_blank" rel="noopener">Abrir POST /token en nueva pestaña ↗</a>
       </div>`;
 
   document.getElementById("tab-endpoint").innerHTML = renderEndpointShell({
     method: "GET",
     simulatedUrl: simUrl,
-    rawHashRoute: window.location.hash,
+    newTabUrl: `${window.location.pathname}${window.location.search}${window.location.hash}`,
     leftHtml,
     epKey: "callback",
     hints: [
@@ -789,9 +826,9 @@ function renderTokenPage(query) {
 
     <div class="inline-row">
       <button class="btn btn-primary" type="button" onclick="submitEndpointToken()">Enviar POST /token</button>
-      <a class="btn btn-secondary btn-sm" href="#/refresh">Ir a POST /refresh</a>
-      <a class="btn btn-green btn-sm" href="#/api/profile">GET /api/profile</a>
-      <a class="btn btn-green btn-sm" href="#/api/products">GET /api/products</a>
+      <a class="btn btn-secondary btn-sm" href="${escapeHtml(appUrl("refresh"))}">Ir a POST /refresh</a>
+      <a class="btn btn-green btn-sm" href="${escapeHtml(appUrl("api/profile"))}">GET /api/profile</a>
+      <a class="btn btn-green btn-sm" href="${escapeHtml(appUrl("api/products"))}">GET /api/products</a>
     </div>
 
     ${resp ? renderRawHttpResponse(resp) : ""}
@@ -800,7 +837,7 @@ function renderTokenPage(query) {
   document.getElementById("tab-endpoint").innerHTML = renderEndpointShell({
     method: "POST",
     simulatedUrl: `${AUTH_URL}/token`,
-    rawHashRoute: "#/token",
+    newTabUrl: appUrl("token"),
     leftHtml,
     epKey: "token",
     hints: [
@@ -874,8 +911,8 @@ function renderRefreshPage() {
     </div>
     <div class="inline-row" style="margin-top:0.85rem">
       <button class="btn btn-primary" type="button" onclick="submitEndpointRefresh()">Enviar POST /refresh</button>
-      <a class="btn btn-green btn-sm" href="#/api/profile">GET /api/profile</a>
-      <a class="btn btn-green btn-sm" href="#/api/products">GET /api/products</a>
+      <a class="btn btn-green btn-sm" href="${escapeHtml(appUrl("api/profile"))}">GET /api/profile</a>
+      <a class="btn btn-green btn-sm" href="${escapeHtml(appUrl("api/products"))}">GET /api/products</a>
     </div>
     ${resp ? renderRawHttpResponse(resp) : ""}
   `;
@@ -883,7 +920,7 @@ function renderRefreshPage() {
   document.getElementById("tab-endpoint").innerHTML = renderEndpointShell({
     method: "POST",
     simulatedUrl: `${AUTH_URL}/refresh`,
-    rawHashRoute: "#/refresh",
+    newTabUrl: appUrl("refresh"),
     leftHtml,
     epKey: "refresh",
     hints: [
@@ -925,8 +962,8 @@ function renderDeviceCodePage() {
     </div>
     <div class="inline-row">
       <button class="btn btn-primary" type="button" onclick="submitEndpointDeviceCode()">Enviar POST /device/code</button>
-      ${st.userCode ? `<a class="btn btn-secondary btn-sm" href="#/device?user_code=${escapeHtml(st.userCode)}" target="_blank" rel="noopener">Abrir /device en nueva pestaña ↗</a>` : ""}
-      ${st.deviceCode ? `<a class="btn btn-secondary btn-sm" href="#/token?grant_type=urn:ietf:params:oauth:grant-type:device_code&device_code=${escapeHtml(st.deviceCode)}">Ir a Polling (POST /token)</a>` : ""}
+      ${st.userCode ? `<a class="btn btn-secondary btn-sm" href="${escapeHtml(appUrl(`device?user_code=${st.userCode}`))}" target="_blank" rel="noopener">Abrir /device en nueva pestaña ↗</a>` : ""}
+      ${st.deviceCode ? `<a class="btn btn-secondary btn-sm" href="${escapeHtml(appUrl(`token?grant_type=urn:ietf:params:oauth:grant-type:device_code&device_code=${st.deviceCode}`))}">Ir a Polling (POST /token)</a>` : ""}
     </div>
     ${resp ? renderRawHttpResponse(resp) : ""}
   `;
@@ -934,7 +971,7 @@ function renderDeviceCodePage() {
   document.getElementById("tab-endpoint").innerHTML = renderEndpointShell({
     method: "POST",
     simulatedUrl: `${AUTH_URL}/device/code`,
-    rawHashRoute: "#/device/code",
+    newTabUrl: appUrl("device/code"),
     leftHtml,
     epKey: "device_code",
     hints: [
@@ -981,14 +1018,14 @@ function renderDeviceVerifyPage(query) {
     <div class="inline-row" style="margin-bottom:0">
       <button class="btn btn-green" type="button" onclick="submitEndpointDeviceVerify('approve')">Autorizar dispositivo</button>
       <button class="btn btn-danger" type="button" onclick="submitEndpointDeviceVerify('deny')">Rechazar</button>
-      <a class="btn btn-secondary btn-sm" href="#/token?grant_type=urn:ietf:params:oauth:grant-type:device_code">Ir a Polling (/token)</a>
+      <a class="btn btn-secondary btn-sm" href="${escapeHtml(appUrl("token?grant_type=urn:ietf:params:oauth:grant-type:device_code"))}">Ir a Polling (/token)</a>
     </div>
   `;
 
   document.getElementById("tab-endpoint").innerHTML = renderEndpointShell({
     method: "POST",
     simulatedUrl: `${AUTH_URL}/device${userCode ? `?user_code=${userCode}` : ""}`,
-    rawHashRoute: `#/device${userCode ? `?user_code=${userCode}` : ""}`,
+    newTabUrl: appUrl(`device${userCode ? `?user_code=${userCode}` : ""}`),
     leftHtml,
     epKey: "device",
     hints: [
@@ -1035,7 +1072,7 @@ function renderResourceApiPage(path) {
     </div>
     <div class="inline-row" style="margin-top:0.85rem">
       <button class="btn btn-green" type="button" onclick="submitResourceApi('${path}')">Enviar GET ${escapeHtml(path)}</button>
-      <a class="btn btn-secondary btn-sm" href="#${path === "/api/profile" ? "/api/products" : "/api/profile"}">Ir a ${path === "/api/profile" ? "/api/products" : "/api/profile"}</a>
+      <a class="btn btn-secondary btn-sm" href="${escapeHtml(appUrl(path === "/api/profile" ? "api/products" : "api/profile"))}">Ir a ${path === "/api/profile" ? "/api/products" : "/api/profile"}</a>
     </div>
     ${resp ? renderRawHttpResponse(resp) : ""}
   `;
@@ -1043,7 +1080,7 @@ function renderResourceApiPage(path) {
   document.getElementById("tab-endpoint").innerHTML = renderEndpointShell({
     method: "GET",
     simulatedUrl: `${RES_URL}${path}`,
-    rawHashRoute: `#${path}`,
+    newTabUrl: appUrl(path.replace(/^\//, "")),
     leftHtml,
     epKey: path,
     hints: [
@@ -1107,8 +1144,8 @@ function getLabSteps(labId) {
         payload: Object.fromEntries(new URLSearchParams(authQs)),
         done: Boolean(st.code),
         actionHtml: st.codeChallenge
-          ? `<a class="btn btn-primary btn-sm" href="#/authorize?${escapeHtml(authQs)}">Ir a GET /authorize</a>
-             <a class="btn btn-secondary btn-sm" href="#/authorize?${escapeHtml(authQs)}" target="_blank" rel="noopener">Abrir en nueva pestaña ↗</a>`
+          ? `<a class="btn btn-primary btn-sm" href="${escapeHtml(appUrl(`authorize?${authQs}`))}">Ir a GET /authorize</a>
+             <a class="btn btn-secondary btn-sm" href="${escapeHtml(appUrl(`authorize?${authQs}`))}" target="_blank" rel="noopener">Abrir en nueva pestaña ↗</a>`
           : `<span class="muted text-xs">Genera el par PKCE en el Paso 1 primero.</span>`,
       },
       {
@@ -1122,21 +1159,21 @@ function getLabSteps(labId) {
         endpoint: `${AUTH_URL}/token`,
         payload: { grant_type: "authorization_code", client_id: st.clientId, code: st.code || "<CODE>", code_verifier: st.codeVerifier || "<VERIFIER>" },
         done: Boolean(st.accessToken),
-        actionHtml: `<a class="btn btn-primary btn-sm" href="#/token">Ir a POST /token</a> <a class="btn btn-secondary btn-sm" href="#/token" target="_blank" rel="noopener">Nueva pestaña ↗</a>`,
+        actionHtml: `<a class="btn btn-primary btn-sm" href="${escapeHtml(appUrl("token"))}">Ir a POST /token</a> <a class="btn btn-secondary btn-sm" href="${escapeHtml(appUrl("token"))}" target="_blank" rel="noopener">Nueva pestaña ↗</a>`,
       },
       {
         num: 5, title: "Renovar Token (POST /refresh)", dir: "req", arrow: "Client → Auth Server", method: "POST",
         endpoint: `${AUTH_URL}/refresh`,
         payload: { refresh_token: st.refreshToken || "(pendiente)" },
         done: Boolean(st.refreshToken),
-        actionHtml: `<a class="btn btn-primary btn-sm" href="#/refresh">Ir a POST /refresh</a> <a class="btn btn-secondary btn-sm" href="#/refresh" target="_blank" rel="noopener">Nueva pestaña ↗</a>`,
+        actionHtml: `<a class="btn btn-primary btn-sm" href="${escapeHtml(appUrl("refresh"))}">Ir a POST /refresh</a> <a class="btn btn-secondary btn-sm" href="${escapeHtml(appUrl("refresh"))}" target="_blank" rel="noopener">Nueva pestaña ↗</a>`,
       },
       {
         num: 6, title: "Consumir Resource Server (:8001)", dir: "req", arrow: "Client → Resource Server", method: "GET",
         endpoint: `${RES_URL}/api/profile | /api/products`,
         payload: { access_token: st.accessToken ? `${st.accessToken.slice(0, 28)}...` : "(pendiente)" },
         done: Boolean(st.accessToken),
-        actionHtml: `<a class="btn btn-green btn-sm" href="#/api/profile">GET /api/profile</a> <a class="btn btn-green btn-sm" href="#/api/products">GET /api/products</a>`,
+        actionHtml: `<a class="btn btn-green btn-sm" href="${escapeHtml(appUrl("api/profile"))}">GET /api/profile</a> <a class="btn btn-green btn-sm" href="${escapeHtml(appUrl("api/products"))}">GET /api/products</a>`,
       },
     ];
   }
@@ -1151,7 +1188,7 @@ function getLabSteps(labId) {
         endpoint: `${AUTH_URL}/authorize`,
         payload: Object.fromEntries(new URLSearchParams(authQs)),
         done: Boolean(st.code),
-        actionHtml: `<a class="btn btn-primary btn-sm" href="#/authorize?${escapeHtml(authQs)}">Ir a GET /authorize</a> <a class="btn btn-secondary btn-sm" href="#/authorize?${escapeHtml(authQs)}" target="_blank" rel="noopener">Nueva pestaña ↗</a>`,
+        actionHtml: `<a class="btn btn-primary btn-sm" href="${escapeHtml(appUrl(`authorize?${authQs}`))}">Ir a GET /authorize</a> <a class="btn btn-secondary btn-sm" href="${escapeHtml(appUrl(`authorize?${authQs}`))}" target="_blank" rel="noopener">Nueva pestaña ↗</a>`,
       },
       {
         num: 2, title: "Callback (?code=...&state=...)", dir: "res", arrow: "Auth Server → Callback", method: "302",
@@ -1164,14 +1201,14 @@ function getLabSteps(labId) {
         endpoint: `${AUTH_URL}/token`,
         payload: { grant_type: "authorization_code", client_id: st.clientId, client_secret: st.clientSecret, code: st.code || "<CODE>" },
         done: Boolean(st.accessToken),
-        actionHtml: `<a class="btn btn-primary btn-sm" href="#/token">Ir a POST /token</a> <a class="btn btn-secondary btn-sm" href="#/refresh">Ir a POST /refresh</a>`,
+        actionHtml: `<a class="btn btn-primary btn-sm" href="${escapeHtml(appUrl("token"))}">Ir a POST /token</a> <a class="btn btn-secondary btn-sm" href="${escapeHtml(appUrl("refresh"))}">Ir a POST /refresh</a>`,
       },
       {
         num: 4, title: "Consumir Resource Server (:8001)", dir: "req", arrow: "Client → Resource Server", method: "GET",
         endpoint: `${RES_URL}/api/profile | /api/products`,
         payload: { access_token: st.accessToken ? `${st.accessToken.slice(0, 28)}...` : "(pendiente)" },
         done: Boolean(st.accessToken),
-        actionHtml: `<a class="btn btn-green btn-sm" href="#/api/profile">GET /api/profile</a> <a class="btn btn-green btn-sm" href="#/api/products">GET /api/products</a>`,
+        actionHtml: `<a class="btn btn-green btn-sm" href="${escapeHtml(appUrl("api/profile"))}">GET /api/profile</a> <a class="btn btn-green btn-sm" href="${escapeHtml(appUrl("api/products"))}">GET /api/products</a>`,
       },
     ];
   }
@@ -1183,14 +1220,14 @@ function getLabSteps(labId) {
         endpoint: `${AUTH_URL}/token`,
         payload: { grant_type: "client_credentials", client_id: st.clientId, client_secret: st.clientSecret, scope: st.scope },
         done: Boolean(st.accessToken),
-        actionHtml: `<a class="btn btn-primary btn-sm" href="#/token?grant_type=client_credentials">Ir a POST /token</a>`,
+        actionHtml: `<a class="btn btn-primary btn-sm" href="${escapeHtml(appUrl("token?grant_type=client_credentials"))}">Ir a POST /token</a>`,
       },
       {
         num: 2, title: "Consumir /api/products (:8001)", dir: "req", arrow: "Client → Resource Server", method: "GET",
         endpoint: `${RES_URL}/api/products`,
         payload: { scope: "products:read (sin refresh_token)" },
         done: Boolean(st.accessToken),
-        actionHtml: `<a class="btn btn-green btn-sm" href="#/api/products">GET /api/products</a> <a class="btn btn-secondary btn-sm" href="#/api/profile">Probar 403 en /api/profile</a>`,
+        actionHtml: `<a class="btn btn-green btn-sm" href="${escapeHtml(appUrl("api/products"))}">GET /api/products</a> <a class="btn btn-secondary btn-sm" href="${escapeHtml(appUrl("api/profile"))}">Probar 403 en /api/profile</a>`,
       },
     ];
   }
@@ -1205,14 +1242,14 @@ function getLabSteps(labId) {
         endpoint: `${AUTH_URL}/authorize`,
         payload: Object.fromEntries(new URLSearchParams(authQs)),
         done: Boolean(st.accessToken),
-        actionHtml: `<a class="btn btn-danger btn-sm" href="#/authorize?${escapeHtml(authQs)}">Ir a GET /authorize (Implicit)</a>`,
+        actionHtml: `<a class="btn btn-danger btn-sm" href="${escapeHtml(appUrl(`authorize?${authQs}`))}">Ir a GET /authorize (Implicit)</a>`,
       },
       {
         num: 2, title: "Fragmento #access_token en Callback", dir: "res", arrow: "Auth Server → Browser", method: "302",
         endpoint: `${st.redirectUri}#access_token=...`,
         payload: { access_token: st.accessToken || "(pendiente)", refresh_token: "NO EMITIDO" },
         done: Boolean(st.accessToken),
-        actionHtml: `<a class="btn btn-green btn-sm" href="#/api/profile">Probar GET /api/profile</a>`,
+        actionHtml: `<a class="btn btn-green btn-sm" href="${escapeHtml(appUrl("api/profile"))}">Probar GET /api/profile</a>`,
       },
     ];
   }
@@ -1224,14 +1261,14 @@ function getLabSteps(labId) {
         endpoint: `${AUTH_URL}/token`,
         payload: { grant_type: "password", client_id: st.clientId, username: appState.student.username || "<usuario>", scope: st.scope },
         done: Boolean(st.accessToken),
-        actionHtml: `<a class="btn btn-danger btn-sm" href="#/token?grant_type=password">Ir a POST /token (ROPC)</a>`,
+        actionHtml: `<a class="btn btn-danger btn-sm" href="${escapeHtml(appUrl("token?grant_type=password"))}">Ir a POST /token (ROPC)</a>`,
       },
       {
         num: 2, title: "Consumir Resource Server (:8001)", dir: "req", arrow: "Client → Resource Server", method: "GET",
         endpoint: `${RES_URL}/api/profile`,
         payload: { access_token: st.accessToken ? `${st.accessToken.slice(0, 28)}...` : "(pendiente)" },
         done: Boolean(st.accessToken),
-        actionHtml: `<a class="btn btn-green btn-sm" href="#/api/profile">GET /api/profile</a>`,
+        actionHtml: `<a class="btn btn-green btn-sm" href="${escapeHtml(appUrl("api/profile"))}">GET /api/profile</a>`,
       },
     ];
   }
@@ -1242,28 +1279,28 @@ function getLabSteps(labId) {
       endpoint: `${AUTH_URL}/device/code`,
       payload: { client_id: st.clientId, scope: st.scope },
       done: Boolean(st.deviceCode),
-      actionHtml: `<a class="btn btn-primary btn-sm" href="#/device/code">Ir a POST /device/code</a>`,
+      actionHtml: `<a class="btn btn-primary btn-sm" href="${escapeHtml(appUrl("device/code"))}">Ir a POST /device/code</a>`,
     },
     {
       num: 2, title: "Autorizar dispositivo (/device)", dir: "req", arrow: "User → Auth Server", method: "POST",
       endpoint: `${AUTH_URL}/device`,
       payload: { user_code: st.userCode || "<USER_CODE>" },
       done: Boolean(st.accessToken),
-      actionHtml: `<a class="btn btn-primary btn-sm" href="#/device?user_code=${escapeHtml(st.userCode)}">Ir a /device</a> <a class="btn btn-secondary btn-sm" href="#/device?user_code=${escapeHtml(st.userCode)}" target="_blank" rel="noopener">Nueva pestaña ↗</a>`,
+      actionHtml: `<a class="btn btn-primary btn-sm" href="${escapeHtml(appUrl(`device?user_code=${st.userCode}`))}">Ir a /device</a> <a class="btn btn-secondary btn-sm" href="${escapeHtml(appUrl(`device?user_code=${st.userCode}`))}" target="_blank" rel="noopener">Nueva pestaña ↗</a>`,
     },
     {
       num: 3, title: "Polling en POST /token", dir: "req", arrow: "Client → Auth Server", method: "POST",
       endpoint: `${AUTH_URL}/token`,
       payload: { grant_type: "urn:ietf:params:oauth:grant-type:device_code", device_code: st.deviceCode || "<DEVICE_CODE>" },
       done: Boolean(st.accessToken),
-      actionHtml: `<a class="btn btn-primary btn-sm" href="#/token?grant_type=urn:ietf:params:oauth:grant-type:device_code">Ir a Polling (/token)</a>`,
+      actionHtml: `<a class="btn btn-primary btn-sm" href="${escapeHtml(appUrl("token?grant_type=urn:ietf:params:oauth:grant-type:device_code"))}">Ir a Polling (/token)</a>`,
     },
     {
       num: 4, title: "Consumir Resource Server (:8001)", dir: "req", arrow: "Client → Resource Server", method: "GET",
       endpoint: `${RES_URL}/api/profile | /api/products`,
       payload: { access_token: st.accessToken ? `${st.accessToken.slice(0, 28)}...` : "(pendiente)" },
       done: Boolean(st.accessToken),
-      actionHtml: `<a class="btn btn-green btn-sm" href="#/api/profile">GET /api/profile</a> <a class="btn btn-green btn-sm" href="#/api/products">GET /api/products</a>`,
+      actionHtml: `<a class="btn btn-green btn-sm" href="${escapeHtml(appUrl("api/profile"))}">GET /api/profile</a> <a class="btn btn-green btn-sm" href="${escapeHtml(appUrl("api/products"))}">GET /api/products</a>`,
     },
   ];
 }

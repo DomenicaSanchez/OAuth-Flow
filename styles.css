@@ -162,6 +162,15 @@ code {
   .endpoint-layout { grid-template-columns: 1fr; }
 }
 
+.static-note {
+  max-width: 1200px;
+  margin: 0 auto 2rem;
+  padding: 0 1.25rem;
+  font-size: 0.78rem;
+  color: var(--muted);
+  text-align: center;
+}
+
 .topbar-actions { display: flex; align-items: center; gap: 0.5rem; }
 
 /* Container */

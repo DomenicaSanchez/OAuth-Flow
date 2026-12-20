@@ -512,7 +512,10 @@
       }
       const deviceCode = randomToken(24);
       const userCode = generateUserCode();
-      const verificationUri = `${global.location.origin}${global.location.pathname}#/device`;
+      const basePath = typeof global.__OAUTH_BASE_PATH__ === "string"
+        ? global.__OAUTH_BASE_PATH__
+        : "/";
+      const verificationUri = `${global.location.origin}${basePath}device/`;
       const devices = readStore(STORE_KEYS.device);
       devices[deviceCode] = {
         device_code: deviceCode,

@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <title>Redirigiendo — OAuth 2.0 Lab</title>
+  <script>
+    (function () {
+      var KNOWN = [
+        "/device/code",
+        "/api/profile",
+        "/api/products",
+        "/authorize",
+        "/callback",
+        "/token",
+        "/refresh",
+        "/device",
+        "/herramientas",
+        "/tools",
+        "/labs"
+      ];
+      var path = window.location.pathname || "/";
+      var trimmed = path.endsWith("/") && path.length > 1 ? path.slice(0, -1) : path;
+      var matched = "";
+      var base = "/";
+
+      for (var i = 0; i < KNOWN.length; i++) {
+        var r = KNOWN[i];
+        if (trimmed.endsWith(r)) {
+          matched = r;
+          base = trimmed.slice(0, trimmed.length - r.length) || "/";
+          if (!base.endsWith("/")) base += "/";
+          break;
+        }
+      }
+
+      if (!matched) {
+        // Fallback: conservar el primer segmento si estamos en GitHub Pages (/OAuth-Flow/...)
+        var segs = trimmed.split("/").filter(Boolean);
+        base = segs.length > 0 && window.location.hostname.endsWith("github.io")
+          ? "/" + segs[0] + "/"
+          : "/";
+      }
+
+      var targetRoute = matched && matched !== "/labs"
+        ? (matched === "/tools" ? "herramientas/" : matched.replace(/^\//, "") + "/")
+        : "";
+
+      var targetUrl = base + targetRoute + window.location.search + window.location.hash;
+      window.location.replace(targetUrl);
+    })();
+  </script>
+</head>
+<body>
+  <p>Redirigiendo al laboratorio OAuth 2.0...</p>
+</body>
+</html>

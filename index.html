@@ -15,8 +15,8 @@
       </div>
 
       <nav class="nav-tabs" aria-label="Navegación principal">
-        <a class="nav-tab active" href="#/labs" data-tab="labs">Labs</a>
-        <a class="nav-tab" href="#/herramientas" data-tab="tools">Herramientas</a>
+        <a class="nav-tab active" href="./" data-tab="labs" data-nav-route="">Labs</a>
+        <a class="nav-tab" href="./herramientas/" data-tab="tools" data-nav-route="herramientas">Herramientas</a>
       </nav>
 
       <div class="topbar-actions">
@@ -298,6 +298,10 @@
       </article>
     </section>
   </main>
+
+  <footer class="static-note">
+    Simulación estática en navegador (compatible con GitHub Pages). Para enviar peticiones <code>POST</code> reales desde <code>curl</code> o Postman, ejecuta el servidor en <code>backend_local/</code>.
+  </footer>
 
   <!-- Modal reutilizable (Estudiante /authorize /device) -->
   <div id="oauth-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
