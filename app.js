@@ -647,32 +647,30 @@ function renderAnalogyFlow(g, compact = false) {
 
   const chipsHtml = (g.artifactChips || []).length
     ? `<div class="artifact-chips">${g.artifactChips
-        .map((c) => `<span class="artifact-chip"><span>${escapeHtml(c.label)}</span><code>${escapeHtml(c.code)}</code></span>`)
+        .map((c) => {
+          const [label, code] = Array.isArray(c) ? c : [c.label, c.code];
+          return `<span class="artifact-chip"><span>${escapeHtml(label)}</span><code>${escapeHtml(code)}</code></span>`;
+        })
         .join("")}</div>`
     : "";
 
   const stepperHtml = (g.doubleSteps || [])
     .map((ds, idx) => {
       const chCls = ["front", "back", "res", "warn"].includes(ds.channel) ? `ch-${ds.channel}` : "ch-front";
+      const fieldsHtml = (ds.fields || [])
+        .map((f) => `<code class="guide-field-chip">${escapeHtml(f)}</code>`)
+        .join("");
       return `
-      <div class="stepper-item">
-        <div class="stepper-dot">${idx + 1}</div>
-        <div class="stepper-card">
-          <div class="stepper-head">
-            <h4 class="stepper-title">${escapeHtml(ds.title)}</h4>
-            ${ds.methodBadge ? `<span class="ch-badge ${chCls}">${escapeHtml(ds.methodBadge)}</span>` : ""}
+      <div class="guide-step-card${ds.channel === "warn" ? " is-warn" : ""}">
+        <div class="guide-step-head">
+          <div class="guide-step-left">
+            <span class="guide-step-num">${idx + 1}</span>
+            <h4 class="guide-step-title">${escapeHtml(ds.title)}</h4>
           </div>
-          <div class="stepper-cols">
-            <div class="stepper-analogy">
-              <span class="stepper-block-label">Analogía</span>
-              ${escapeHtml(ds.analogy)}
-            </div>
-            <div class="stepper-lab">
-              <span class="stepper-block-label">En el lab</span>
-              ${ds.exactAction}
-            </div>
-          </div>
+          ${ds.methodBadge ? `<span class="ch-badge ${chCls}">${escapeHtml(ds.methodBadge)}</span>` : ""}
         </div>
+        <div class="guide-step-analogy">${escapeHtml(ds.analogy)}</div>
+        <div class="guide-step-fields"><span class="guide-fields-label">Campos:</span>${fieldsHtml}</div>
       </div>`;
     })
     .join("");
@@ -682,7 +680,7 @@ function renderAnalogyFlow(g, compact = false) {
       <div class="actor-grid${compact ? " compact" : ""}">${actorCardsHtml}</div>
       ${chipsHtml}
     `,
-    stepperHtml: `<div class="stepper${compact ? " compact" : ""}">${stepperHtml}</div>`,
+    stepperHtml: `<div class="guide-steps-list${compact ? " compact" : ""}">${stepperHtml}</div>`,
   };
 }
 
@@ -703,10 +701,9 @@ window.openGuideDrawer = function (labId) {
 
   titleEl.textContent = g.title;
   bodyEl.innerHTML = `
-    <p style="font-size:0.86rem;margin-top:0">${escapeHtml(g.summary)}</p>
-    <h4 class="sub-label">Personajes y piezas</h4>
+    <h4 class="sub-label" style="margin-top:0">Personajes</h4>
     ${analogy.actorsAndChipsHtml}
-    <h4 class="sub-label" style="margin-top:0.9rem">Paso a paso (Analogía + Lab)</h4>
+    <h4 class="sub-label" style="margin-top:0.9rem">Pasos del flujo</h4>
     ${analogy.stepperHtml}
     <h4 class="sub-label" style="margin-top:1rem">Diagrama de secuencia</h4>
     ${svgDiagram}
@@ -864,16 +861,12 @@ function renderGuidesPage() {
         </div>
 
         <section>
-          <h3>1. Personajes y mapa mental</h3>
-          <p style="margin:0 0 0.7rem;font-size:0.92rem">${escapeHtml(g.summary)}</p>
+          <h3>1. Personajes y piezas clave</h3>
           ${analogy.actorsAndChipsHtml}
-          <div class="modal-meta" style="margin-bottom:0">
-            Todo se puede resolver dentro de la página llenando las cajitas y pulsando los botones. Postman y <code>curl</code> son opcionales por si quieres probarlo aparte.
-          </div>
         </section>
 
         <section class="guide-section">
-          <h3>2. Paso a paso (Analogía + Qué hacer en el lab)</h3>
+          <h3>2. Pasos del flujo (Analogía + Parámetros)</h3>
           ${analogy.stepperHtml}
         </section>
 
