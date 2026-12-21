@@ -2523,6 +2523,44 @@ function validateStateComparison() {
   }
 }
 
+const CURL_ENV_STORAGE_KEY = "oauth_curl_custom_env";
+
+function cleanBaseUrl(url) {
+  return String(url || "").trim().replace(/\/+$/, "");
+}
+
+function loadCurlCustomEnv() {
+  try {
+    const raw = localStorage.getItem(CURL_ENV_STORAGE_KEY);
+    if (!raw) return;
+    const saved = JSON.parse(raw);
+    const envEl = document.getElementById("curl-env");
+    const authEl = document.getElementById("curl-custom-auth");
+    const resEl = document.getElementById("curl-custom-res");
+    const redirEl = document.getElementById("curl-custom-redir");
+    if (envEl && saved.env && ["local", "web", "custom"].includes(saved.env)) envEl.value = saved.env;
+    if (authEl && saved.authBase !== undefined) authEl.value = saved.authBase;
+    if (resEl && saved.resBase !== undefined) resEl.value = saved.resBase;
+    if (redirEl && saved.redir !== undefined) redirEl.value = saved.redir;
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function saveCurlCustomEnv() {
+  try {
+    const payload = {
+      env: document.getElementById("curl-env")?.value || "local",
+      authBase: document.getElementById("curl-custom-auth")?.value || "",
+      resBase: document.getElementById("curl-custom-res")?.value || "",
+      redir: document.getElementById("curl-custom-redir")?.value || "",
+    };
+    localStorage.setItem(CURL_ENV_STORAGE_KEY, JSON.stringify(payload));
+  } catch {
+    // ignore storage errors
+  }
+}
+
 function renderCurlTool() {
   const flow = document.getElementById("curl-flow")?.value || "pkce";
   const step = document.getElementById("curl-step")?.value || "authorize";
@@ -2535,10 +2573,21 @@ function renderCurlTool() {
   const access = (document.getElementById("curl-access")?.value || "").trim() || "ACCESS_TOKEN";
   const state = (document.getElementById("curl-state")?.value || "").trim() || "state123";
 
-  const authBase = env === "web" ? AUTH_URL : "http://127.0.0.1:8000";
-  const resBase = env === "web" ? RES_URL : "http://127.0.0.1:8001";
+  const customBox = document.getElementById("curl-custom-env-box");
+  if (customBox) customBox.classList.toggle("hidden", env !== "custom");
+  saveCurlCustomEnv();
+
+  let authBase = env === "web" ? cleanBaseUrl(AUTH_URL) : "http://127.0.0.1:8000";
+  let resBase = env === "web" ? cleanBaseUrl(RES_URL) : "http://127.0.0.1:8001";
   const slash = env === "web" ? "/" : "";
-  const redir = `${authBase}/callback${slash}`;
+  let redir = `${authBase}/callback${slash}`;
+
+  if (env === "custom") {
+    authBase = cleanBaseUrl(document.getElementById("curl-custom-auth")?.value) || "http://172.29.81.80:8000";
+    resBase = cleanBaseUrl(document.getElementById("curl-custom-res")?.value) || "http://172.29.81.80:8001";
+    const customRedir = (document.getElementById("curl-custom-redir")?.value || "").trim();
+    redir = customRedir || `${authBase}/callback`;
+  }
 
   let cmd = "";
   let httpMethod = "GET";
@@ -2696,7 +2745,8 @@ function renderCurlTool() {
   document.getElementById("tool-state-sent")?.addEventListener("input", validateStateComparison);
   document.getElementById("tool-state-recv")?.addEventListener("input", validateStateComparison);
 
-  ["curl-flow", "curl-step", "curl-env", "curl-cid", "curl-csec", "curl-code", "curl-pkce", "curl-refresh", "curl-access", "curl-state"].forEach(
+  loadCurlCustomEnv();
+  ["curl-flow", "curl-step", "curl-env", "curl-custom-auth", "curl-custom-res", "curl-custom-redir", "curl-cid", "curl-csec", "curl-code", "curl-pkce", "curl-refresh", "curl-access", "curl-state"].forEach(
     (id) => document.getElementById(id)?.addEventListener("input", renderCurlTool)
   );
   ["curl-flow", "curl-step", "curl-env"].forEach(

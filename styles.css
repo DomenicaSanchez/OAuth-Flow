@@ -1165,3 +1165,10 @@ input:focus, textarea:focus, select:focus {
   word-break: break-all;
   font-size: 0.79rem;
 }
+.custom-env-box {
+  background: var(--surface-alt);
+  border: 1px dashed var(--border);
+  border-radius: 10px;
+  padding: 0.75rem 0.85rem;
+  margin-bottom: 0.85rem;
+}

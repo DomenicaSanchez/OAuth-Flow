@@ -264,7 +264,15 @@
             <select id="curl-env">
               <option value="local">Local (backend_local :8000 / :8001)</option>
               <option value="web">Web GitHub Pages (basePath)</option>
+              <option value="custom">Personalizado (URLs manuales)</option>
             </select>
+          </div>
+        </div>
+        <div id="curl-custom-env-box" class="custom-env-box hidden">
+          <div class="form-grid-3" style="margin-bottom:0">
+            <div><label for="curl-custom-auth">Auth Server Base URL</label><input id="curl-custom-auth" type="text" placeholder="http://172.29.81.80:8000" /></div>
+            <div><label for="curl-custom-res">Resource Server Base URL</label><input id="curl-custom-res" type="text" placeholder="http://172.29.81.80:8001" /></div>
+            <div><label for="curl-custom-redir">redirect_uri</label><input id="curl-custom-redir" type="text" placeholder="http://172.29.81.80:8000/callback" /></div>
           </div>
         </div>
         <div class="form-grid-4">
