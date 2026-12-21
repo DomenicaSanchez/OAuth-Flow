@@ -726,9 +726,11 @@ async def token_endpoint(request: Request):
             )
         username = params.get("username", "").strip()
         password = params.get("password", "").strip().lower()
+        if not username or not password:
+            return _oauth_error(400, "invalid_request", "Faltan parámetros obligatorios: username y password")
         student = _authenticate_student(username, password)
         if not student:
-            return _oauth_error(401, "invalid_grant", "Credenciales de usuario inválidas (ROPC)")
+            return _oauth_error(400, "invalid_grant", "Credenciales de usuario inválidas (ROPC)")
 
         try:
             scopes = _validate_scopes(params.get("scope", ""), client.scopes)

@@ -355,12 +355,32 @@
       return { ok: true, status: 302, body: { code, state: state || "" } };
     },
 
-    async tokenPost(params) {
-      const grantType = params.grant_type || "";
-      const clientId = params.client_id || "";
-      const clientSecret = params.client_secret || "";
-      const client = CLIENTS[clientId];
+    async tokenPost(params, reqHeaders = {}) {
       const stdHeaders = { "Content-Type": "application/json", "Cache-Control": "no-store" };
+      const grantType = String(params.grant_type || "").trim();
+      if (!grantType) {
+        return { ...oauthError(400, "invalid_request", "Falta el parámetro obligatorio grant_type"), headers: stdHeaders };
+      }
+
+      let basicId = "";
+      let basicSecret = "";
+      const authHdr = reqHeaders.Authorization || reqHeaders.authorization || "";
+      if (authHdr.startsWith("Basic ")) {
+        try {
+          const decoded = atob(authHdr.slice(6).trim());
+          const idx = decoded.indexOf(":");
+          if (idx !== -1) {
+            basicId = decoded.slice(0, idx);
+            basicSecret = decoded.slice(idx + 1);
+          }
+        } catch {
+          return { ...oauthError(401, "invalid_client", "Header Authorization Basic mal formado"), headers: stdHeaders };
+        }
+      }
+
+      const clientId = String(params.client_id || basicId || "").trim();
+      const clientSecret = String(params.client_secret || basicSecret || "").trim();
+      const client = CLIENTS[clientId];
       if (!client) return { ...oauthError(401, "invalid_client", "Cliente OAuth no registrado"), headers: stdHeaders };
 
       if (grantType === "authorization_code") {
@@ -426,9 +446,12 @@
         if (!client.allowed_grants.includes("password")) {
           return { ...oauthError(400, "unauthorized_client", "Este cliente no tiene permitido grant_type=password"), headers: stdHeaders };
         }
+        if (!String(params.username || "").trim() || !String(params.password || "").trim()) {
+          return { ...oauthError(400, "invalid_request", "Faltan parámetros obligatorios: username y password"), headers: stdHeaders };
+        }
         const student = authenticateStudent(params.username, params.password);
         if (!student) {
-          return { ...oauthError(401, "invalid_grant", "Credenciales de usuario inválidas (ROPC)"), headers: stdHeaders };
+          return { ...oauthError(400, "invalid_grant", "Credenciales de usuario inválidas (ROPC)"), headers: stdHeaders };
         }
         let scopeStr = "";
         try {
@@ -482,7 +505,7 @@
       try {
         payload = await verifyJwt(tok);
       } catch (err) {
-        return { ...oauthError(401, "invalid_grant", `refresh_token inválido: ${err.message}`), headers: stdHeaders };
+        return { ...oauthError(400, "invalid_grant", `refresh_token inválido: ${err.message}`), headers: stdHeaders };
       }
       if (payload.token_type !== "refresh") {
         return { ...oauthError(400, "invalid_grant", "El token enviado no es un refresh_token"), headers: stdHeaders };
@@ -490,7 +513,7 @@
       const refreshStore = readStore(STORE_KEYS.refresh);
       const stored = refreshStore[payload.jti];
       if (!stored || stored.revoked) {
-        return { ...oauthError(401, "invalid_grant", "refresh_token revocado o ya rotado"), headers: stdHeaders };
+        return { ...oauthError(400, "invalid_grant", "refresh_token revocado o ya rotado"), headers: stdHeaders };
       }
       stored.revoked = true;
       writeStore(STORE_KEYS.refresh, refreshStore);
