@@ -2537,35 +2537,153 @@ function renderCurlTool() {
 
   const authBase = env === "web" ? AUTH_URL : "http://127.0.0.1:8000";
   const resBase = env === "web" ? RES_URL : "http://127.0.0.1:8001";
-  const redir = `${authBase}/callback${env === "web" ? "/" : ""}`;
+  const slash = env === "web" ? "/" : "";
+  const redir = `${authBase}/callback${slash}`;
 
   let cmd = "";
+  let httpMethod = "GET";
+  let directUrl = "";
+  let bodyType = "";
+  let bodyText = "";
+  let isResourceApi = false;
+
   if (step === "authorize") {
+    httpMethod = "GET";
     const rt = flow === "implicit" ? "token" : "code";
-    const pkcePart = flow === "pkce" ? ` \\\n  --data-urlencode "code_challenge=${pkce}" \\\n  --data-urlencode "code_challenge_method=S256"` : "";
-    cmd = `curl -i -G "${authBase}/authorize" \\\n  --data-urlencode "response_type=${rt}" \\\n  --data-urlencode "client_id=${cid}" \\\n  --data-urlencode "redirect_uri=${redir}" \\\n  --data-urlencode "scope=profile:read products:read" \\\n  --data-urlencode "state=${state}"${pkcePart}`;
-  } else if (step === "device_code") {
-    cmd = `curl -s -X POST "${authBase}/device/code" \\\n  -d "client_id=${cid}" \\\n  -d "scope=profile:read products:read"`;
-  } else if (step === "token") {
-    if (flow === "m2m") {
-      cmd = `curl -s -X POST "${authBase}/token" \\\n  -H "Content-Type: application/x-www-form-urlencoded" \\\n  -d "grant_type=client_credentials" \\\n  -d "client_id=${cid}" \\\n  -d "client_secret=${csec}" \\\n  -d "scope=products:read"`;
-    } else if (flow === "ropc") {
-      cmd = `curl -s -X POST "${authBase}/token" \\\n  -H "Content-Type: application/x-www-form-urlencoded" \\\n  -d "grant_type=password" \\\n  -d "client_id=${cid}" \\\n  -d "username=${appState.student.username || "usuario"}" \\\n  -d "password=${appState.student.passwordHash || "SHA256_HASH"}" \\\n  -d "scope=profile:read products:read"`;
-    } else if (flow === "device") {
-      cmd = `curl -s -X POST "${authBase}/token" \\\n  -H "Content-Type: application/x-www-form-urlencoded" \\\n  -d "grant_type=urn:ietf:params:oauth:grant-type:device_code" \\\n  -d "client_id=${cid}" \\\n  -d "device_code=${code}"`;
-    } else {
-      const extra = flow === "authcode" ? ` \\\n  -d "client_secret=${csec}"` : ` \\\n  -d "code_verifier=${pkce}"`;
-      cmd = `curl -s -X POST "${authBase}/token" \\\n  -H "Content-Type: application/x-www-form-urlencoded" \\\n  -d "grant_type=authorization_code" \\\n  -d "client_id=${cid}" \\\n  -d "code=${code}" \\\n  -d "redirect_uri=${redir}"${extra}`;
+    const params = new URLSearchParams({
+      response_type: rt,
+      client_id: cid,
+      redirect_uri: redir,
+      scope: "profile:read products:read",
+      state,
+    });
+    if (flow === "pkce") {
+      params.set("code_challenge", pkce);
+      params.set("code_challenge_method", "S256");
     }
+    directUrl = `${authBase}/authorize${slash}?${params.toString()}`;
+    const pkcePart = flow === "pkce" ? ` \\\n  --data-urlencode "code_challenge=${pkce}" \\\n  --data-urlencode "code_challenge_method=S256"` : "";
+    cmd = `curl -i -G "${authBase}/authorize${slash}" \\\n  --data-urlencode "response_type=${rt}" \\\n  --data-urlencode "client_id=${cid}" \\\n  --data-urlencode "redirect_uri=${redir}" \\\n  --data-urlencode "scope=profile:read products:read" \\\n  --data-urlencode "state=${state}"${pkcePart}`;
+  } else if (step === "device_code") {
+    httpMethod = "POST";
+    directUrl = `${authBase}/device/code${slash}`;
+    bodyType = "application/x-www-form-urlencoded";
+    const bp = new URLSearchParams({ client_id: cid, scope: "profile:read products:read" });
+    bodyText = bp.toString();
+    cmd = `curl -s -X POST "${directUrl}" \\\n  -d "client_id=${cid}" \\\n  -d "scope=profile:read products:read"`;
+  } else if (step === "token") {
+    httpMethod = "POST";
+    directUrl = `${authBase}/token${slash}`;
+    bodyType = "application/x-www-form-urlencoded";
+    const bp = new URLSearchParams();
+    if (flow === "m2m") {
+      bp.set("grant_type", "client_credentials");
+      bp.set("client_id", cid);
+      bp.set("client_secret", csec);
+      bp.set("scope", "products:read");
+      cmd = `curl -s -X POST "${directUrl}" \\\n  -H "Content-Type: application/x-www-form-urlencoded" \\\n  -d "grant_type=client_credentials" \\\n  -d "client_id=${cid}" \\\n  -d "client_secret=${csec}" \\\n  -d "scope=products:read"`;
+    } else if (flow === "ropc") {
+      const uname = appState.student.username || "usuario";
+      const phash = appState.student.passwordHash || "SHA256_HASH";
+      bp.set("grant_type", "password");
+      bp.set("client_id", cid);
+      bp.set("username", uname);
+      bp.set("password", phash);
+      bp.set("scope", "profile:read products:read");
+      cmd = `curl -s -X POST "${directUrl}" \\\n  -H "Content-Type: application/x-www-form-urlencoded" \\\n  -d "grant_type=password" \\\n  -d "client_id=${cid}" \\\n  -d "username=${uname}" \\\n  -d "password=${phash}" \\\n  -d "scope=profile:read products:read"`;
+    } else if (flow === "device") {
+      bp.set("grant_type", "urn:ietf:params:oauth:grant-type:device_code");
+      bp.set("client_id", cid);
+      bp.set("device_code", code);
+      cmd = `curl -s -X POST "${directUrl}" \\\n  -H "Content-Type: application/x-www-form-urlencoded" \\\n  -d "grant_type=urn:ietf:params:oauth:grant-type:device_code" \\\n  -d "client_id=${cid}" \\\n  -d "device_code=${code}"`;
+    } else {
+      bp.set("grant_type", "authorization_code");
+      bp.set("client_id", cid);
+      bp.set("code", code);
+      bp.set("redirect_uri", redir);
+      if (flow === "authcode") bp.set("client_secret", csec);
+      else bp.set("code_verifier", pkce);
+      const extra = flow === "authcode" ? ` \\\n  -d "client_secret=${csec}"` : ` \\\n  -d "code_verifier=${pkce}"`;
+      cmd = `curl -s -X POST "${directUrl}" \\\n  -H "Content-Type: application/x-www-form-urlencoded" \\\n  -d "grant_type=authorization_code" \\\n  -d "client_id=${cid}" \\\n  -d "code=${code}" \\\n  -d "redirect_uri=${redir}"${extra}`;
+    }
+    bodyText = bp.toString();
   } else if (step === "refresh") {
-    cmd = `curl -s -X POST "${authBase}/refresh" \\\n  -H "Content-Type: application/json" \\\n  -d '{"refresh_token": "${refresh}"}'`;
+    httpMethod = "POST";
+    directUrl = `${authBase}/refresh${slash}`;
+    bodyType = "application/json";
+    bodyText = JSON.stringify({ refresh_token: refresh }, null, 2);
+    cmd = `curl -s -X POST "${directUrl}" \\\n  -H "Content-Type: application/json" \\\n  -d '{"refresh_token": "${refresh}"}'`;
   } else {
+    httpMethod = "GET";
+    isResourceApi = true;
     const path = step === "profile" ? "/api/profile" : "/api/products";
-    cmd = `curl -i "${resBase}${path}" \\\n  -H "Authorization: Bearer ${access}"`;
+    directUrl = `${resBase}${path}${slash}`;
+    cmd = `curl -i "${directUrl}" \\\n  -H "Authorization: Bearer ${access}"`;
   }
 
   const outEl = document.getElementById("curl-tool-output");
   if (outEl) outEl.textContent = cmd;
+
+  let directBox = document.getElementById("curl-direct-url-box");
+  if (!directBox && outEl && outEl.parentElement) {
+    directBox = document.createElement("div");
+    directBox.id = "curl-direct-url-box";
+    directBox.className = "direct-url-box";
+    outEl.parentElement.parentElement.insertBefore(directBox, outEl.parentElement);
+  }
+  if (directBox) {
+    const mBadgeCls = httpMethod === "GET" ? "ch-res" : "ch-back";
+    const openTabBtn =
+      httpMethod === "GET"
+        ? `<a class="btn btn-primary btn-sm" href="${escapeHtml(directUrl)}" target="_blank" rel="noopener">Abrir en nueva pestaña ↗</a>`
+        : "";
+    const postBodyHtml =
+      httpMethod === "POST"
+        ? `
+        <div class="direct-sub-block">
+          <div class="field-head">
+            <span class="sub-label" style="margin:0">Body listo para copiar (<code>${escapeHtml(bodyType)}</code>)</span>
+            <button class="btn-copy" type="button" ${registerCopy(bodyText)}>Copiar Body</button>
+          </div>
+          <pre class="direct-url-pre">${escapeHtml(bodyText)}</pre>
+        </div>`
+        : "";
+    const cleanTok = access.replace(/^Bearer\s+/i, "");
+    const authHdr = `Authorization: Bearer ${cleanTok}`;
+    const apiHeadersHtml = isResourceApi
+      ? `
+        <div class="direct-sub-block">
+          <div class="field-head">
+            <span class="sub-label" style="margin:0">Header para petición HTTP</span>
+            <button class="btn-copy" type="button" ${registerCopy(authHdr)}>Copiar Header</button>
+          </div>
+          <pre class="direct-url-pre">${escapeHtml(authHdr)}</pre>
+        </div>
+        <div class="direct-sub-block">
+          <div class="field-head">
+            <span class="sub-label" style="margin:0">Token solo (para Postman → Auth Type: Bearer Token)</span>
+            <button class="btn-copy" type="button" ${registerCopy(cleanTok)}>Copiar Token</button>
+          </div>
+          <pre class="direct-url-pre">${escapeHtml(cleanTok)}</pre>
+        </div>`
+      : "";
+
+    directBox.innerHTML = `
+      <div class="field-head" style="margin-bottom:0.45rem">
+        <div class="inline-row" style="margin-bottom:0;gap:0.45rem">
+          <span class="ch-badge ${mBadgeCls}">${httpMethod}</span>
+          <span class="sub-label" style="margin:0">URL directa (Navegador / Postman)</span>
+        </div>
+        <div class="inline-row" style="margin-bottom:0;gap:0.4rem">
+          <button class="btn-copy" type="button" ${registerCopy(directUrl)}>Copiar URL</button>
+          ${openTabBtn}
+        </div>
+      </div>
+      <pre class="direct-url-pre">${escapeHtml(directUrl)}</pre>
+      ${postBodyHtml}
+      ${apiHeadersHtml}
+    `;
+  }
 }
 
   document.getElementById("btn-gen-state")?.addEventListener("click", () => {

@@ -1145,3 +1145,23 @@ input:focus, textarea:focus, select:focus {
   .builder-top-bar { grid-template-columns: 1fr; }
   .builder-grid { grid-template-columns: 1fr; }
 }
+
+/* ---------- Bloque URL directa en Generador cURL ---------- */
+.direct-url-box {
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 0.85rem;
+  margin-bottom: 0.9rem;
+}
+.direct-sub-block {
+  margin-top: 0.75rem;
+  padding-top: 0.7rem;
+  border-top: 1px dashed var(--border);
+}
+.direct-url-pre {
+  margin: 0;
+  white-space: pre-wrap;
+  word-break: break-all;
+  font-size: 0.79rem;
+}
