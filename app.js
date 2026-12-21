@@ -616,6 +616,76 @@ window.closeGuideDrawer = function () {
   backdrop.classList.add("hidden");
 };
 
+function getActorIconSvg(icon) {
+  switch (icon) {
+    case "user":
+      return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>';
+    case "shield":
+      return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>';
+    case "vault":
+      return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="12" cy="12" r="3"/><path d="M12 9v-2M12 17v-2M9 12H7M17 12h-2"/></svg>';
+    case "tv":
+      return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="13" rx="2"/><path d="M8 21h8M12 18v3"/></svg>';
+    default:
+      return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>';
+  }
+}
+
+function renderAnalogyFlow(g, compact = false) {
+  const actorCardsHtml = (g.actorCards || [])
+    .map(
+      (a) => `
+      <div class="actor-card">
+        <div class="actor-icon" aria-hidden="true">${getActorIconSvg(a.icon)}</div>
+        <div>
+          <div class="actor-role">${escapeHtml(a.role)}</div>
+          <div class="actor-alias">${escapeHtml(a.alias)}</div>
+        </div>
+      </div>`
+    )
+    .join("");
+
+  const chipsHtml = (g.artifactChips || []).length
+    ? `<div class="artifact-chips">${g.artifactChips
+        .map((c) => `<span class="artifact-chip"><span>${escapeHtml(c.label)}</span><code>${escapeHtml(c.code)}</code></span>`)
+        .join("")}</div>`
+    : "";
+
+  const stepperHtml = (g.doubleSteps || [])
+    .map((ds, idx) => {
+      const chCls = ["front", "back", "res", "warn"].includes(ds.channel) ? `ch-${ds.channel}` : "ch-front";
+      return `
+      <div class="stepper-item">
+        <div class="stepper-dot">${idx + 1}</div>
+        <div class="stepper-card">
+          <div class="stepper-head">
+            <h4 class="stepper-title">${escapeHtml(ds.title)}</h4>
+            ${ds.methodBadge ? `<span class="ch-badge ${chCls}">${escapeHtml(ds.methodBadge)}</span>` : ""}
+          </div>
+          <div class="stepper-cols">
+            <div class="stepper-analogy">
+              <span class="stepper-block-label">Analogía</span>
+              ${escapeHtml(ds.analogy)}
+            </div>
+            <div class="stepper-lab">
+              <span class="stepper-block-label">En el lab</span>
+              ${ds.exactAction}
+            </div>
+          </div>
+        </div>
+      </div>`;
+    })
+    .join("");
+
+  return {
+    actorsAndChipsHtml: `
+      <div class="actor-grid${compact ? " compact" : ""}">${actorCardsHtml}</div>
+      ${chipsHtml}
+    `,
+    stepperHtml: `<div class="stepper${compact ? " compact" : ""}">${stepperHtml}</div>`,
+  };
+}
+
 window.openGuideDrawer = function (labId) {
   if (!window.OAuthGuides) return;
   const guideId = LAB_TO_GUIDE_MAP[labId] || "pkce";
@@ -629,11 +699,16 @@ window.openGuideDrawer = function (labId) {
     .map(([k, v]) => `<tr><td><code>${escapeHtml(k)}</code></td><td class="val-cell">${escapeHtml(v)}</td></tr>`)
     .join("");
   const svgDiagram = window.OAuthGuides.buildSequenceSvg(g.actors, g.seqSteps, { guideId: g.id, showExpand: true });
+  const analogy = renderAnalogyFlow(g, true);
 
   titleEl.textContent = g.title;
   bodyEl.innerHTML = `
     <p style="font-size:0.86rem;margin-top:0">${escapeHtml(g.summary)}</p>
-    <h4 class="sub-label">Diagrama de secuencia</h4>
+    <h4 class="sub-label">Personajes y piezas</h4>
+    ${analogy.actorsAndChipsHtml}
+    <h4 class="sub-label" style="margin-top:0.9rem">Paso a paso (Analogía + Lab)</h4>
+    ${analogy.stepperHtml}
+    <h4 class="sub-label" style="margin-top:1rem">Diagrama de secuencia</h4>
     ${svgDiagram}
     <h4 class="sub-label" style="margin-top:1rem">Parámetros clave</h4>
     <table class="data-table"><tbody>${envRows}</tbody></table>
@@ -752,16 +827,7 @@ function renderGuidesPage() {
       </button>`;
   }).join("");
 
-  const doubleStepsHtml = (g.doubleSteps || [])
-    .map(
-      (ds) => `
-      <div class="double-step-card">
-        <h4>${escapeHtml(ds.title)}</h4>
-        <p><strong>Analogía:</strong> ${escapeHtml(ds.analogy)}</p>
-        <p><strong>En la página:</strong> ${escapeHtml(ds.exactAction)}</p>
-      </div>`
-    )
-    .join("");
+  const analogy = renderAnalogyFlow(g, false);
 
   const postmanRows = (g.postmanSteps || [])
     .map(
@@ -791,23 +857,24 @@ function renderGuidesPage() {
     <div class="guides-layout">
       <aside class="guide-sidebar">${sidebarHtml}</aside>
 
-      <article class="card">
+      <article class="card guide-article">
         <div class="card-head">
           <div><h2>${escapeHtml(g.title)}</h2></div>
           <span class="badge ${g.badge.cls}">${escapeHtml(g.badge.text)}</span>
         </div>
 
         <section>
-          <h3>1. Mapa mental y analogía</h3>
-          <p style="margin:0 0 0.75rem;font-size:0.92rem">${escapeHtml(g.summary)}</p>
+          <h3>1. Personajes y mapa mental</h3>
+          <p style="margin:0 0 0.7rem;font-size:0.92rem">${escapeHtml(g.summary)}</p>
+          ${analogy.actorsAndChipsHtml}
           <div class="modal-meta" style="margin-bottom:0">
             Todo se puede resolver dentro de la página llenando las cajitas y pulsando los botones. Postman y <code>curl</code> son opcionales por si quieres probarlo aparte.
           </div>
         </section>
 
         <section class="guide-section">
-          <h3>2. Paso a paso doble (Analogía + Qué hacer en la página)</h3>
-          ${doubleStepsHtml}
+          <h3>2. Paso a paso (Analogía + Qué hacer en el lab)</h3>
+          ${analogy.stepperHtml}
         </section>
 
         <section class="guide-section">
