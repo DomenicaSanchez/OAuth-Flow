@@ -459,6 +459,36 @@ function loadStudentFromStorage() {
   }
 }
 
+function getStudent() {
+  if (appState.student && appState.student.email) {
+    return {
+      email: appState.student.email,
+      username: appState.student.username || "",
+      passwordHash: appState.student.passwordHash || "",
+      password_hash: appState.student.passwordHash || "",
+      registered: Boolean(appState.student.registered),
+    };
+  }
+  try {
+    const raw = localStorage.getItem(STUDENT_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && parsed.email) {
+        return {
+          email: parsed.email,
+          username: parsed.username || parsed.email.split("@")[0] || "",
+          passwordHash: parsed.passwordHash || "",
+          password_hash: parsed.passwordHash || "",
+          registered: true,
+        };
+      }
+    }
+  } catch {
+    // Ignorar
+  }
+  return { email: "", username: "", passwordHash: "", password_hash: "", registered: false };
+}
+
 window.openStudentModal = function () {
   const { email, username } = appState.student;
   openOAuthModal(
@@ -3187,14 +3217,14 @@ function validateStateComparison() {
   const recv = (document.getElementById("tool-state-recv")?.value || "").trim();
   const badge = document.getElementById("tool-state-status");
   if (!badge) return;
-  if (!sent && !recv) {
+  if (!sent || !recv) {
     badge.className = "badge";
     badge.textContent = "Esperando comparación";
     return;
   }
   if (sent === recv) {
     badge.className = "badge badge-green";
-    badge.textContent = "✓ state válido (sin indicio de CSRF)";
+    badge.textContent = "✓ state válido";
   } else {
     badge.className = "badge badge-red";
     badge.textContent = "✗ No coincide — posible ataque CSRF";
@@ -3214,6 +3244,7 @@ function setupGlobalDelegatedEvents() {
   window.__oauthDelegatedInit = true;
 
   document.addEventListener("click", (e) => {
+    try {
     if (e.target.id === "instructions-modal") {
       closeInstructionsModal();
       return;
@@ -3466,6 +3497,9 @@ function setupGlobalDelegatedEvents() {
     const item = DL_STORE[actionEl.dataset.dlId];
     if (item) downloadScriptFile(item.filename, item.content, actionEl, item.crlf);
   }
+    } catch (err) {
+      console.error("Error en listener global de clic:", err);
+    }
   });
 }
 
