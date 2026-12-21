@@ -171,6 +171,47 @@ code {
   text-align: center;
 }
 
+/* Real-site centered views (/authorize, /callback, /device) */
+.site-center {
+  max-width: 440px;
+  margin: 1.5rem auto 0;
+}
+.site-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 1.75rem;
+  box-shadow: var(--shadow);
+}
+.site-logo {
+  width: 42px;
+  height: 42px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  font-weight: 800;
+  font-size: 1rem;
+  color: #fff;
+  background: linear-gradient(135deg, var(--accent), var(--green));
+  margin-bottom: 1rem;
+}
+.site-card h2 { margin: 0 0 0.25rem; font-size: 1.2rem; }
+.site-sub { margin: 0 0 1.15rem; font-size: 0.86rem; color: var(--muted); }
+
+/* Discreet Hints Drawer (collapsed by default) */
+.hints-bar {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 1.25rem;
+}
+.hints-drawer {
+  margin-top: 0.75rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 1rem 1.15rem;
+}
+
 .topbar-actions { display: flex; align-items: center; gap: 0.5rem; }
 
 /* Container */

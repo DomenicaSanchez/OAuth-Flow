@@ -120,6 +120,8 @@ const appState = {
   stepHints: {},
   endpointHints: {},
   showPostmanBox: false,
+  hintsDrawerOpen: {},
+  labHintsOpen: false,
   student: { email: "", username: "", passwordHash: "", registered: false },
   labs: DEFAULT_LABS(),
   lastHttpResponse: null,
@@ -345,18 +347,13 @@ function initTheme() {
 /* ---------- Estudiante dinámico ---------- */
 function applyStudentToUi() {
   const lbl = document.getElementById("student-btn-label");
-  const { email, username, passwordHash } = appState.student;
+  const { email, username } = appState.student;
   if (email && username) {
     if (lbl) lbl.textContent = `Estudiante: ${username}`;
-    const shaEmail = document.getElementById("tool-sha-email");
-    const shaOut = document.getElementById("tool-sha-output");
-    if (shaEmail) shaEmail.value = email;
-    if (shaOut && passwordHash) shaOut.value = passwordHash;
   } else {
     if (lbl) lbl.textContent = "Configurar estudiante";
   }
   saveLabState();
-  syncSnippetsFromActiveLab();
 }
 
 function loadStudentFromStorage() {
@@ -501,18 +498,51 @@ function routeApp() {
   window.location.replace(appUrl(""));
 }
 
-/* ---------- Helper de barra URL + Panel de Pistas opcionales + Postman ---------- */
-function renderEndpointShell({ method, simulatedUrl, newTabUrl, leftHtml, epKey, hints, curlCmd, postmanSpec }) {
+/* ---------- Helper de barra URL + Drawer discreto de Pistas (oculto por defecto) ---------- */
+function renderEndpointShell({ method, simulatedUrl, newTabUrl, leftHtml, epKey, hints, curlCmd, postmanSpec, centered = false }) {
+  const isOpen = Boolean(appState.hintsDrawerOpen[epKey]);
   const hLvl = appState.endpointHints[epKey] || 0;
-  const hLabel = hLvl === 0 ? "Pista 1" : hLvl === 1 ? "Pista 2" : hLvl === 2 ? "Ver solución" : "Ocultar";
   const mCls = method === "GET" ? "method-get" : "method-post";
   const pmText = JSON.stringify(postmanSpec, null, 2);
+
+  let hintBody = "";
+  if (isOpen) {
+    let content = "";
+    if (hLvl === 1) content = `<div class="hint-panel">${escapeHtml(hints[0])}</div>`;
+    else if (hLvl === 2) content = `<div class="hint-panel">${escapeHtml(hints[1])}</div>`;
+    else if (hLvl === 3) {
+      content = `
+        <div class="hint-panel" style="margin-bottom:0.75rem">${escapeHtml(hints[2])}</div>
+        <div class="two-col-equal">
+          <div>
+            <div class="field-head"><span class="sub-label" style="margin:0">Postman (backend_local/)</span><button class="btn-copy" type="button" onclick='copyText(${JSON.stringify(pmText)}, this)'>Copiar</button></div>
+            <pre>${escapeHtml(pmText)}</pre>
+          </div>
+          <div>
+            <div class="field-head"><span class="sub-label" style="margin:0">cURL</span><button class="btn-copy" type="button" onclick='copyText(${JSON.stringify(curlCmd)}, this)'>Copiar</button></div>
+            <pre>${escapeHtml(curlCmd)}</pre>
+          </div>
+        </div>`;
+    }
+    hintBody = `
+      <div class="hints-drawer">
+        <div class="inline-row" style="margin-bottom:0.4rem">
+          <button class="btn btn-secondary btn-sm" type="button" onclick="setEndpointHintLevel('${escapeHtml(epKey)}', 1)">Pista 1</button>
+          <button class="btn btn-secondary btn-sm" type="button" onclick="setEndpointHintLevel('${escapeHtml(epKey)}', 2)">Pista 2</button>
+          <button class="btn btn-secondary btn-sm" type="button" onclick="setEndpointHintLevel('${escapeHtml(epKey)}', 3)">Ver solución / Postman-cURL</button>
+        </div>
+        ${content}
+      </div>`;
+  }
+
+  const mainContent = centered
+    ? `<div class="site-center"><div class="site-card">${leftHtml}</div></div>`
+    : `<section class="card">${leftHtml}</section>`;
 
   return `
     <div class="lab-detail-header">
       <div class="lab-detail-title">
-        <a class="btn btn-secondary btn-sm" href="${escapeHtml(appUrl(""))}">← Volver al Lab</a>
-        <span class="muted text-xs">Modo reto (sin auto-completado)</span>
+        <a class="btn btn-secondary btn-sm" href="${escapeHtml(appUrl(""))}">← Inicio</a>
       </div>
       <a class="btn btn-secondary btn-sm" href="${escapeHtml(newTabUrl)}" target="_blank" rel="noopener">Abrir en nueva pestaña ↗</a>
     </div>
@@ -523,50 +553,26 @@ function renderEndpointShell({ method, simulatedUrl, newTabUrl, leftHtml, epKey,
       <button class="btn-copy" type="button" onclick='copyText(${JSON.stringify(simulatedUrl)}, this)'>Copiar URL</button>
     </div>
 
-    <div class="endpoint-layout">
-      <section class="card">${leftHtml}</section>
+    ${mainContent}
 
-      <aside class="card">
-        <details>
-          <summary style="cursor:pointer;font-weight:600;font-size:0.9rem">Pistas progresivas (opcional)</summary>
-          <div style="margin-top:0.75rem">
-            <button class="btn btn-secondary btn-sm" type="button" onclick="advanceEndpointHint('${escapeHtml(epKey)}')">${hLabel}</button>
-            ${hLvl > 0 ? `<div class="hint-panel">${escapeHtml(hints[hLvl - 1])}</div>` : ""}
-          </div>
-        </details>
-
-        <details style="margin-top:0.85rem">
-          <summary style="cursor:pointer;font-weight:600;font-size:0.9rem">Ver equivalente en Postman</summary>
-          <div style="margin-top:0.75rem">
-            <div class="field-head">
-              <span class="muted text-xs">Apunta a <code>backend_local/</code> (:8000 / :8001)</span>
-              <button class="btn-copy" type="button" onclick='copyText(${JSON.stringify(pmText)}, this)'>Copiar</button>
-            </div>
-            <pre>${escapeHtml(pmText)}</pre>
-          </div>
-        </details>
-
-        <details style="margin-top:0.85rem">
-          <summary style="cursor:pointer;font-weight:600;font-size:0.9rem">Ver cURL equivalente</summary>
-          <div style="margin-top:0.75rem">
-            <div class="field-head">
-              <span class="muted text-xs">Para terminal</span>
-              <button class="btn-copy" type="button" onclick='copyText(${JSON.stringify(curlCmd)}, this)'>Copiar</button>
-            </div>
-            <pre>${escapeHtml(curlCmd)}</pre>
-          </div>
-        </details>
-      </aside>
+    <div class="hints-bar">
+      <button class="btn btn-secondary btn-sm" type="button" onclick="toggleHintsDrawer('${escapeHtml(epKey)}')">${isOpen ? "Ocultar Pistas" : "Pistas"}</button>
     </div>
+    ${hintBody}
   `;
 }
 
-window.advanceEndpointHint = function (epKey) {
-  appState.endpointHints[epKey] = ((appState.endpointHints[epKey] || 0) + 1) % 4;
+window.toggleHintsDrawer = function (epKey) {
+  appState.hintsDrawerOpen[epKey] = !appState.hintsDrawerOpen[epKey];
   routeApp();
 };
 
-/* ---------- 1. Vista GET/POST /authorize (Login vacío, sin auto-relleno) ---------- */
+window.setEndpointHintLevel = function (epKey, lvl) {
+  appState.endpointHints[epKey] = lvl;
+  routeApp();
+};
+
+/* ---------- 1. Vista GET/POST /authorize (Página real de Iniciar sesión) ---------- */
 function renderAuthorizePage(query) {
   const responseType = query.get("response_type") || "";
   const clientId = query.get("client_id") || "";
@@ -581,34 +587,24 @@ function renderAuthorizePage(query) {
 
   let validationErr = "";
   if (!responseType || !clientId || !redirectUri) {
-    validationErr = "Faltan parámetros obligatorios en la URL (response_type, client_id, redirect_uri).";
+    validationErr = "Solicitud inválida: faltan parámetros requeridos en la URL.";
   } else if (clientId === "lab-pkce-client" && (!codeChallenge || codeChallengeMethod !== "S256")) {
-    validationErr = "PKCE inválido: se requiere code_challenge y code_challenge_method=S256 (no 'plain').";
+    validationErr = "Solicitud inválida: se requiere code_challenge y code_challenge_method=S256.";
   }
 
   const leftHtml = `
-    <div class="card-head">
-      <div>
-        <h2>Authorization Server — /authorize</h2>
-        <p class="muted">Autentícate manualmente con tu usuario y hash SHA-256.</p>
-      </div>
-      <span class="badge ${responseType === "token" ? "badge-red" : codeChallenge ? "badge-green" : "badge-blue"}">
-        ${escapeHtml(responseType || "sin response_type")}
-      </span>
-    </div>
-    <div class="modal-meta">
-      <div><strong>client_id:</strong> <code>${escapeHtml(clientId || "—")}</code> · <strong>scope:</strong> <code>${escapeHtml(scope || "—")}</code></div>
-      <div><strong>state:</strong> <code>${escapeHtml(state || "—")}</code> ${codeChallenge ? `· <strong>method:</strong> <code>${escapeHtml(codeChallengeMethod)}</code>` : ""}</div>
-    </div>
+    <div class="site-logo">O2</div>
+    <h2>Iniciar sesión</h2>
+    <p class="site-sub">Para continuar a <strong>${escapeHtml(clientId || "la aplicación")}</strong></p>
     ${validationErr ? `<div class="modal-alert modal-alert-err">${escapeHtml(validationErr)}</div>` : ""}
-    ${!appState.student.email ? `<div class="modal-alert modal-alert-err">Configura primero tu estudiante en el botón superior <strong>Configurar estudiante</strong>.</div>` : ""}
+    ${!appState.student.email ? `<div class="modal-alert modal-alert-err">Configura tu estudiante en el botón superior para poder iniciar sesión.</div>` : ""}
     <div id="ep-auth-fb"></div>
-    <label for="ep-auth-user">Usuario o Correo institucional</label>
-    <input id="ep-auth-user" type="text" value="" placeholder="Escribe tu usuario (parte antes de @)" style="margin-bottom:0.75rem" />
-    <label for="ep-auth-pass">Contraseña (hash SHA-256 hex minúsculas)</label>
-    <input id="ep-auth-pass" type="password" value="" placeholder="SHA256('DEVSECGR2SW' + email + codigo_unico)" style="margin-bottom:0.9rem" />
-    <button class="btn btn-primary" type="button" ${validationErr ? "disabled" : ""} onclick="submitEndpointAuthorize()">
-      Autorizar y Redirigir a /callback
+    <label for="ep-auth-user">Usuario o correo</label>
+    <input id="ep-auth-user" type="text" value="" placeholder="nombre.apellido" style="margin-bottom:0.8rem" />
+    <label for="ep-auth-pass">Contraseña</label>
+    <input id="ep-auth-pass" type="password" value="" placeholder="••••••••" style="margin-bottom:1rem" />
+    <button class="btn btn-primary" style="width:100%" type="button" ${validationErr ? "disabled" : ""} onclick="submitEndpointAuthorize()">
+      Continuar
     </button>
   `;
 
@@ -618,10 +614,11 @@ function renderAuthorizePage(query) {
     newTabUrl: `${window.location.pathname}${window.location.search}`,
     leftHtml,
     epKey: "authorize",
+    centered: true,
     hints: [
       "Pista 1: El usuario es la parte de tu correo antes de '@'.",
-      "Pista 2: La contraseña es SHA256('DEVSECGR2SW' + email + codigo_unico) en minúsculas (puedes usar Herramientas → Calculadora SHA-256).",
-      "Solución: Ingresa tus credenciales y al acertar serás redirigido a callback/?code=...&state=....",
+      "Pista 2: La contraseña es SHA256('DEVSECGR2SW' + email + codigo_unico) en minúsculas (calcúlala en Herramientas → SHA-256).",
+      "Solución: Ingresa tu usuario y hash SHA-256; al acertar serás redirigido a callback/?code=...&state=....",
     ],
     curlCmd: `curl -i -G "http://127.0.0.1:8000/authorize" \\\n  --data-urlencode "response_type=${responseType || "code"}" \\\n  --data-urlencode "client_id=${clientId || "lab-pkce-client"}" \\\n  --data-urlencode "redirect_uri=http://127.0.0.1:8000/callback" \\\n  --data-urlencode "scope=${scope || "profile:read products:read"}" \\\n  --data-urlencode "state=${state || "demo123"}"`,
     postmanSpec: {
@@ -679,42 +676,32 @@ function renderCallbackPage(query, fragment) {
 
   const leftHtml = isImplicit
     ? `
-      <div class="card-head">
-        <div>
-          <h2>Callback — Fragmento (#access_token)</h2>
-          <p class="muted">Copia el <code>access_token</code> desde el fragmento y úsalo manualmente en <code>/api/profile</code>.</p>
-        </div>
-        <span class="badge badge-red">DEPRECATED</span>
-      </div>
+      <div class="site-logo">O2</div>
+      <h2>Autorización completada</h2>
+      <p class="site-sub">Redirección recibida con token en el fragmento de la URL.</p>
       <div class="field-group">
-        <div class="field-head"><label>access_token (en #)</label><button class="btn-copy" type="button" onclick='copyText(${JSON.stringify(fragToken)}, this)'>Copiar</button></div>
+        <div class="field-head"><label>access_token</label><button class="btn-copy" type="button" onclick='copyText(${JSON.stringify(fragToken)}, this)'>Copiar</button></div>
         <textarea rows="3" readonly>${escapeHtml(fragToken)}</textarea>
       </div>
-      <div class="modal-meta" style="margin-top:0.75rem">
-        <div><strong>refresh_token:</strong> <code>NO EMITIDO</code> · <strong>state:</strong> <code>${escapeHtml(state)}</code></div>
-      </div>
       <div class="inline-row" style="margin-top:1rem;margin-bottom:0">
-        <a class="btn btn-green btn-sm" href="${escapeHtml(appUrl("api/profile"))}">Ir a GET /api/profile</a>
+        <a class="btn btn-primary" href="${escapeHtml(appUrl("api/profile"))}">Continuar a /api/profile</a>
+        <a class="btn btn-secondary" href="${escapeHtml(appUrl(""))}">Volver al inicio</a>
       </div>`
     : `
-      <div class="card-head">
-        <div>
-          <h2>Callback — Authorization Code</h2>
-          <p class="muted">Copia el <code>code</code> y verifica <code>state</code>. Deberás pegarlo manualmente en <code>POST /token</code>.</p>
-        </div>
-        <span class="badge badge-green">302 Found</span>
-      </div>
+      <div class="site-logo">O2</div>
+      <h2>Autorización completada</h2>
+      <p class="site-sub">Redirección recibida en <code>/callback</code>.</p>
       <div class="field-group">
-        <div class="field-head"><label>code (?code=...)</label><button class="btn-copy" type="button" onclick='copyText(${JSON.stringify(code)}, this)'>Copiar code</button></div>
+        <div class="field-head"><label>code</label><button class="btn-copy" type="button" onclick='copyText(${JSON.stringify(code)}, this)'>Copiar</button></div>
         <input type="text" value="${escapeHtml(code)}" readonly />
       </div>
       <div class="field-group">
-        <div class="field-head"><label>state (?state=...)</label></div>
+        <div class="field-head"><label>state</label></div>
         <input type="text" value="${escapeHtml(state)}" readonly />
       </div>
       <div class="inline-row" style="margin-top:1rem;margin-bottom:0">
-        <a class="btn btn-primary btn-sm" href="${escapeHtml(appUrl("token"))}">Ir a POST /token</a>
-        <a class="btn btn-secondary btn-sm" href="${escapeHtml(appUrl("token"))}" target="_blank" rel="noopener">Abrir POST /token en nueva pestaña ↗</a>
+        <a class="btn btn-primary" href="${escapeHtml(appUrl("token"))}">Continuar a /token</a>
+        <a class="btn btn-secondary" href="${escapeHtml(appUrl(""))}">Volver al inicio</a>
       </div>`;
 
   document.getElementById("tab-endpoint").innerHTML = renderEndpointShell({
@@ -723,6 +710,7 @@ function renderCallbackPage(query, fragment) {
     newTabUrl: `${window.location.pathname}${window.location.search}${window.location.hash}`,
     leftHtml,
     epKey: "callback",
+    centered: true,
     hints: [
       "Pista 1: El code solo puede usarse una vez en POST /token.",
       "Pista 2: Si estás en PKCE, necesitarás el mismo code_verifier del Paso 1.",
@@ -978,23 +966,19 @@ window.submitEndpointDeviceCode = function () {
 function renderDeviceVerifyPage(query) {
   const userCode = query.get("user_code") || "";
   const leftHtml = `
-    <div class="card-head">
-      <div>
-        <h2>Verificación de Dispositivo — /device</h2>
-        <p class="muted">Ingresa el <code>user_code</code> y tus credenciales manualmente.</p>
-      </div>
-    </div>
+    <div class="site-logo">O2</div>
+    <h2>Vincular dispositivo</h2>
+    <p class="site-sub">Ingresa el código que aparece en tu dispositivo.</p>
     <div id="ep-dev-fb"></div>
-    <label for="ep-dev-code">user_code</label>
-    <input id="ep-dev-code" type="text" value="${escapeHtml(userCode)}" placeholder="XXXX-XXXX" style="margin-bottom:0.7rem;text-transform:uppercase" />
-    <label for="ep-dev-user">Usuario o Correo</label>
-    <input id="ep-dev-user" type="text" value="" placeholder="nombre.apellido" style="margin-bottom:0.7rem" />
-    <label for="ep-dev-pass">Contraseña (SHA-256 hex minúsculas)</label>
-    <input id="ep-dev-pass" type="password" value="" placeholder="Hash SHA-256" style="margin-bottom:0.9rem" />
+    <label for="ep-dev-code">Código de dispositivo</label>
+    <input id="ep-dev-code" type="text" value="${escapeHtml(userCode)}" placeholder="XXXX-XXXX" style="margin-bottom:0.75rem;text-transform:uppercase" />
+    <label for="ep-dev-user">Usuario o correo</label>
+    <input id="ep-dev-user" type="text" value="" placeholder="nombre.apellido" style="margin-bottom:0.75rem" />
+    <label for="ep-dev-pass">Contraseña</label>
+    <input id="ep-dev-pass" type="password" value="" placeholder="••••••••" style="margin-bottom:1rem" />
     <div class="inline-row" style="margin-bottom:0">
-      <button class="btn btn-green" type="button" onclick="submitEndpointDeviceVerify('approve')">Autorizar dispositivo</button>
+      <button class="btn btn-primary" type="button" onclick="submitEndpointDeviceVerify('approve')">Autorizar</button>
       <button class="btn btn-danger" type="button" onclick="submitEndpointDeviceVerify('deny')">Rechazar</button>
-      <a class="btn btn-secondary btn-sm" href="${escapeHtml(appUrl("token"))}">Ir a Polling (/token)</a>
     </div>
   `;
 
@@ -1004,6 +988,7 @@ function renderDeviceVerifyPage(query) {
     newTabUrl: appUrl(`device${userCode ? `?user_code=${userCode}` : ""}`),
     leftHtml,
     epKey: "device",
+    centered: true,
     hints: [
       "Pista 1: Ingresa el user_code exacto devuelto por POST /device/code.",
       "Pista 2: Autentícate con el estudiante configurado en el botón superior.",
@@ -1375,6 +1360,11 @@ window.resetLab = function (labId) {
   renderLabDetail();
 };
 
+window.toggleLabHintsDrawer = function () {
+  appState.labHintsOpen = !appState.labHintsOpen;
+  renderLabDetail();
+};
+
 function renderLabDetail() {
   const labId = appState.activeLab;
   const def = LAB_DEFS[labId];
@@ -1397,43 +1387,53 @@ function renderLabDetail() {
 
   const sHintKey = `${labId}-${currentStep.num}`;
   const sHintLvl = appState.stepHints[sHintKey] || 0;
-  const sHintLabel = sHintLvl === 0 ? "Pista 1" : sHintLvl === 1 ? "Pista 2" : sHintLvl === 2 ? "Ver solución" : "Ocultar";
   const pmStr = JSON.stringify(currentStep.postman, null, 2);
 
-  let rightPanel = "";
-  if (appState.detailTab === "action") {
-    rightPanel = currentStep.unlocked
-      ? `${currentStep.renderAction()}
-         <div style="margin-top:1rem;padding-top:0.75rem;border-top:1px solid var(--border)">
-           <button class="btn btn-secondary btn-sm" type="button" onclick="togglePostmanBox()">${appState.showPostmanBox ? "Ocultar equivalente en Postman" : "Ver equivalente en Postman"}</button>
-           ${appState.showPostmanBox ? `<div style="margin-top:0.65rem"><div class="field-head"><span class="muted text-xs">Postman (para <code>backend_local/</code>)</span><button class="btn-copy" type="button" onclick='copyText(${JSON.stringify(pmStr)}, this)'>Copiar</button></div><pre>${escapeHtml(pmStr)}</pre></div>` : ""}
-         </div>`
-      : `<div class="modal-alert modal-alert-err">🔒 Paso bloqueado. Resuelve primero el paso anterior para desbloquearlo.</div>`;
-  } else if (appState.detailTab === "hints") {
-    rightPanel = `
-      <div class="inline-row">
-        <button class="btn btn-secondary btn-sm" type="button" onclick="advanceStepHint('${labId}', ${currentStep.num})">${sHintLabel}</button>
-        <span class="muted text-xs">Paso ${currentStep.num}</span>
-      </div>
-      ${sHintLvl > 0 ? `<div class="hint-panel">${escapeHtml(currentStep.hints[sHintLvl - 1])}</div>` : `<p class="muted text-xs">Las pistas están ocultas por defecto. Pulsa <strong>Pista 1</strong> solo si necesitas ayuda.</p>`}
-      <details style="margin-top:1rem">
-        <summary style="cursor:pointer;font-weight:600;font-size:0.84rem">Pistas de depuración / examen</summary>
-        <ul class="clean-list" style="margin-top:0.6rem">${def.debugTips.map((t) => `<li>${escapeHtml(t)}</li>`).join("")}</ul>
-      </details>`;
-  } else {
-    rightPanel = `
-      <h4 class="sub-label">Notas de seguridad</h4>
-      <ul class="clean-list">${def.securityNotes.map((n) => `<li>${escapeHtml(n)}</li>`).join("")}</ul>`;
+  const mainPanel = currentStep.unlocked
+    ? currentStep.renderAction()
+    : `<div class="modal-alert modal-alert-err">🔒 Paso bloqueado. Resuelve primero el paso anterior para desbloquearlo.</div>`;
+
+  let hintsContent = "";
+  if (appState.labHintsOpen) {
+    let stepHintOut = "";
+    if (sHintLvl === 1) stepHintOut = `<div class="hint-panel">${escapeHtml(currentStep.hints[0])}</div>`;
+    else if (sHintLvl === 2) stepHintOut = `<div class="hint-panel">${escapeHtml(currentStep.hints[1] || currentStep.hints[0])}</div>`;
+    else if (sHintLvl === 3) {
+      stepHintOut = `
+        <div class="hint-panel" style="margin-bottom:0.75rem">${escapeHtml(currentStep.hints[2] || currentStep.hints[currentStep.hints.length - 1])}</div>
+        <div class="field-head"><span class="sub-label" style="margin:0">Equivalente Postman (backend_local/)</span><button class="btn-copy" type="button" onclick='copyText(${JSON.stringify(pmStr)}, this)'>Copiar</button></div>
+        <pre>${escapeHtml(pmStr)}</pre>`;
+    }
+
+    hintsContent = `
+      <div class="hints-drawer">
+        <div class="inline-row">
+          <button class="btn btn-secondary btn-sm" type="button" onclick="setLabStepHint('${labId}', ${currentStep.num}, 1)">Pista 1</button>
+          <button class="btn btn-secondary btn-sm" type="button" onclick="setLabStepHint('${labId}', ${currentStep.num}, 2)">Pista 2</button>
+          <button class="btn btn-secondary btn-sm" type="button" onclick="setLabStepHint('${labId}', ${currentStep.num}, 3)">Ver solución / Postman</button>
+        </div>
+        ${stepHintOut}
+        <div class="two-col-equal" style="margin-top:1rem">
+          <div>
+            <h4 class="sub-label">Seguridad</h4>
+            <ul class="clean-list">${def.securityNotes.map((n) => `<li>${escapeHtml(n)}</li>`).join("")}</ul>
+          </div>
+          <div>
+            <h4 class="sub-label">Qué no olvidar en la prueba</h4>
+            <ol class="clean-list">${def.examKeyPoints.map((k) => `<li>${escapeHtml(k)}</li>`).join("")}</ol>
+          </div>
+        </div>
+      </div>`;
   }
 
   container.innerHTML = `
     <div class="lab-detail-header">
       <div class="lab-detail-title">
-        <button class="btn btn-secondary btn-sm" type="button" onclick="backToLabsGrid()">← Volver a Labs</button>
+        <button class="btn btn-secondary btn-sm" type="button" onclick="backToLabsGrid()">← Volver</button>
         <h2>${escapeHtml(def.title)}</h2>
         <span class="badge ${def.badge.cls}">${escapeHtml(def.badge.text)}</span>
       </div>
-      <button class="btn btn-secondary btn-sm" type="button" onclick="resetLab('${labId}')">Reiniciar reto</button>
+      <button class="btn btn-secondary btn-sm" type="button" onclick="resetLab('${labId}')">Reiniciar</button>
     </div>
 
     <div class="lab-columns">
@@ -1443,23 +1443,21 @@ function renderLabDetail() {
       </section>
 
       <section class="card">
-        <div class="detail-tabs">
-          <button class="detail-tab ${appState.detailTab === "action" ? "active" : ""}" type="button" onclick="setDetailTab('action')">Reto / Acción</button>
-          <button class="detail-tab ${appState.detailTab === "hints" ? "active" : ""}" type="button" onclick="setDetailTab('hints')">Pistas</button>
-          <button class="detail-tab ${appState.detailTab === "security" ? "active" : ""}" type="button" onclick="setDetailTab('security')">Seguridad</button>
-        </div>
-        ${rightPanel}
+        ${mainPanel}
       </section>
     </div>
 
-    <details class="lab-accordion">
-      <summary>Qué no olvidar en la prueba</summary>
-      <div class="accordion-body">
-        <ol class="clean-list">${def.examKeyPoints.map((k) => `<li>${escapeHtml(k)}</li>`).join("")}</ol>
-      </div>
-    </details>
+    <div class="hints-bar">
+      <button class="btn btn-secondary btn-sm" type="button" onclick="toggleLabHintsDrawer()">${appState.labHintsOpen ? "Ocultar Pistas" : "Pistas"}</button>
+    </div>
+    ${hintsContent}
   `;
 }
+
+window.setLabStepHint = function (labId, stepNum, lvl) {
+  appState.stepHints[`${labId}-${stepNum}`] = lvl;
+  renderLabDetail();
+};
 
 /* ---------- Postman Downloaders ---------- */
 function downloadJsonFile(filename, obj) {
@@ -1745,9 +1743,6 @@ document.addEventListener("DOMContentLoaded", () => {
     downloadJsonFile("oauth_lab.postman_environment.json", buildPostmanEnvironment());
   });
 
-  document.getElementById("btn-gen-pkce").click();
-  updateShaTool();
-  renderSnippet();
   loadStudentFromStorage();
   routeApp();
 });

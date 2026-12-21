@@ -971,44 +971,42 @@ async def device_verify_get(
     return HTMLResponse(_render_device_page(user_code=user_code, login_hint=login_hint))
 
 
-@app.post("/device", response_class=HTMLResponse)
-async def device_verify_post(request: Request) -> HTMLResponse:
-    form = await request.form()
-    user_code = str(form.get("user_code", "")).strip().upper()
-    username = str(form.get("username", "")).strip()
-    password = str(form.get("password", "")).strip().lower()
-    action = str(form.get("action", "approve"))
+@app.post("/device")
+async def device_verify_post(request: Request):
+    is_json = "application/json" in request.headers.get("content-type", "").lower()
+    params = await _parse_request_params(request)
+    user_code = params.get("user_code", "").strip().upper()
+    username = params.get("username", "").strip()
+    password = params.get("password", "").strip().lower()
+    action = params.get("action", "approve")
+
+    def _err(status: int, msg: str):
+        if is_json:
+            return JSONResponse(status_code=status, content={"detail": msg})
+        return HTMLResponse(
+            _render_device_page(user_code=user_code, login_hint=username, error=msg),
+            status_code=status,
+        )
 
     student = _authenticate_student(username, password)
     if not student:
-        return HTMLResponse(
-            _render_device_page(
-                user_code=user_code,
-                login_hint=username,
-                error="Credenciales inválidas. Verifica que tu estudiante esté configurado y el hash SHA-256 sea correcto.",
-            ),
-            status_code=401,
-        )
+        return _err(401, "Credenciales inválidas. Verifica tu estudiante y hash SHA-256.")
 
     target = next(
         (rec for rec in DEVICE_CODES.values() if rec["user_code"] == user_code),
         None,
     )
     if not target:
-        return HTMLResponse(
-            _render_device_page(user_code=user_code, login_hint=username, error="user_code no encontrado."),
-            status_code=400,
-        )
+        return _err(400, "user_code no encontrado.")
 
     if time.time() > target["expires_at"]:
-        return HTMLResponse(
-            _render_device_page(user_code=user_code, login_hint=username, error="El código ha expirado."),
-            status_code=400,
-        )
+        return _err(400, "El código ha expirado.")
 
     if action == "deny":
         target["status"] = "denied"
         logger.info("Dispositivo rechazado | user_code=%s", user_code)
+        if is_json:
+            return {"status": "denied", "message": "Autorización rechazada."}
         return HTMLResponse(
             _render_device_page(user_code=user_code, login_hint=username, error="Autorización rechazada. Puedes cerrar esta ventana.")
         )
@@ -1016,6 +1014,8 @@ async def device_verify_post(request: Request) -> HTMLResponse:
     target["status"] = "authorized"
     target["user"] = student
     logger.info("Dispositivo autorizado | user_code=%s usuario=%s", user_code, username)
+    if is_json:
+        return {"status": "authorized", "message": "¡Dispositivo autorizado! Ya puedes completar el polling en POST /token."}
     return HTMLResponse(
         _render_device_page(
             user_code=user_code,
