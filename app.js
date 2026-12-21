@@ -120,6 +120,7 @@ const appState = {
   detailTab: "action",
   activeTool: "pkce",
   activeGuide: "pkce",
+  guideEnv: "local",
   snippetEp: "authorize",
   stepHints: {},
   endpointHints: {},
@@ -729,11 +730,17 @@ window.selectGuide = function (guideId) {
   renderGuidesPage();
 };
 
+window.setGuideEnv = function (env) {
+  appState.guideEnv = env === "web" ? "web" : "local";
+  renderGuidesPage();
+};
+
 function renderGuidesPage() {
   const container = document.getElementById("tab-guides");
   if (!container || !window.OAuthGuides) return;
   const { GUIDES, ORDER, buildSequenceSvg } = window.OAuthGuides;
   const g = GUIDES[appState.activeGuide] || GUIDES.pkce;
+  const isWeb = appState.guideEnv === "web";
 
   const sidebarHtml = ORDER.map((id) => {
     const item = GUIDES[id];
@@ -745,6 +752,30 @@ function renderGuidesPage() {
       </button>`;
   }).join("");
 
+  const doubleStepsHtml = (g.doubleSteps || [])
+    .map(
+      (ds) => `
+      <div class="double-step-card">
+        <h4>${escapeHtml(ds.title)}</h4>
+        <p><strong>Analogía:</strong> ${escapeHtml(ds.analogy)}</p>
+        <p><strong>En la página:</strong> ${escapeHtml(ds.exactAction)}</p>
+      </div>`
+    )
+    .join("");
+
+  const postmanRows = (g.postmanSteps || [])
+    .map(
+      (ps) => `
+      <tr>
+        <td><strong>${escapeHtml(ps.name)}</strong><br><code style="word-break:break-all">${escapeHtml(isWeb ? ps.methodWeb : ps.methodLocal)}</code></td>
+        <td><code>${escapeHtml(ps.params)}</code></td>
+        <td><code>${escapeHtml(ps.auth)}</code></td>
+        <td><code>${escapeHtml(ps.headers)}</code></td>
+        <td><code>${escapeHtml(ps.body)}</code></td>
+      </tr>`
+    )
+    .join("");
+
   const envRows = g.envTable
     .map(([k, v]) => `<tr><td><code>${escapeHtml(k)}</code></td><td class="val-cell">${escapeHtml(v)}</td></tr>`)
     .join("");
@@ -754,7 +785,7 @@ function renderGuidesPage() {
   container.innerHTML = `
     <div class="section-head">
       <h1>Guías de estudio OAuth 2.0</h1>
-      <p class="muted">Referencia técnica completa, diagramas de secuencia y ejemplos reproducibles para cada flujo.</p>
+      <p class="muted">Analogía cotidiana, paso a paso exacto en la web, diagramas y guía de Postman.</p>
     </div>
 
     <div class="guides-layout">
@@ -762,20 +793,21 @@ function renderGuidesPage() {
 
       <article class="card">
         <div class="card-head">
-          <div>
-            <h2>${escapeHtml(g.title)}</h2>
-          </div>
+          <div><h2>${escapeHtml(g.title)}</h2></div>
           <span class="badge ${g.badge.cls}">${escapeHtml(g.badge.text)}</span>
         </div>
 
         <section>
-          <h3>1. Resumen técnico + Analogía</h3>
-          <p style="margin:0;font-size:0.92rem">${escapeHtml(g.summary)}</p>
+          <h3>1. Mapa mental y analogía</h3>
+          <p style="margin:0 0 0.75rem;font-size:0.92rem">${escapeHtml(g.summary)}</p>
+          <div class="modal-meta" style="margin-bottom:0">
+            Todo se puede resolver dentro de la página llenando las cajitas y pulsando los botones. Postman y <code>curl</code> son opcionales por si quieres probarlo aparte.
+          </div>
         </section>
 
         <section class="guide-section">
-          <h3>2. Fundamentos clave</h3>
-          <ul class="clean-list">${g.fundamentals.map((f) => `<li>${escapeHtml(f)}</li>`).join("")}</ul>
+          <h3>2. Paso a paso doble (Analogía + Qué hacer en la página)</h3>
+          ${doubleStepsHtml}
         </section>
 
         <section class="guide-section">
@@ -784,7 +816,26 @@ function renderGuidesPage() {
         </section>
 
         <section class="guide-section">
-          <h3>4. Parámetros del entorno</h3>
+          <div class="card-head" style="margin-bottom:0.65rem">
+            <h3 style="margin:0">4. Cómo construir cada petición en Postman</h3>
+            <div class="inline-row" style="margin-bottom:0">
+              <button class="btn btn-sm ${!isWeb ? "btn-primary" : "btn-secondary"}" type="button" onclick="setGuideEnv('local')">Local (:8000 / :8001)</button>
+              <button class="btn btn-sm ${isWeb ? "btn-primary" : "btn-secondary"}" type="button" onclick="setGuideEnv('web')">Web (GitHub Pages)</button>
+            </div>
+          </div>
+          <div style="overflow-x:auto">
+            <table class="data-table">
+              <thead><tr><th>Método / URL</th><th>Params</th><th>Authorization</th><th>Headers</th><th>Body</th></tr></thead>
+              <tbody>${postmanRows}</tbody>
+            </table>
+          </div>
+          <h4 class="sub-label" style="margin-top:0.9rem">Checklist rápido si algo falla en Postman</h4>
+          <ul class="clean-list">${(g.postmanChecklist || []).map((c) => `<li>${escapeHtml(c)}</li>`).join("")}</ul>
+        </section>
+
+        <section class="guide-section">
+          <h3>5. Fundamentos y parámetros del entorno</h3>
+          <ul class="clean-list" style="margin-bottom:0.85rem">${g.fundamentals.map((f) => `<li>${escapeHtml(f)}</li>`).join("")}</ul>
           <table class="data-table">
             <thead><tr><th>Parámetro</th><th>Valor</th></tr></thead>
             <tbody>${envRows}</tbody>
@@ -792,14 +843,10 @@ function renderGuidesPage() {
         </section>
 
         <section class="guide-section">
-          <h3>5. Procedimiento paso a paso (cURL / Postman / Python)</h3>
+          <h3>6. Ejemplos cURL / Python</h3>
           <div class="field-group" style="margin-top:0">
             <div class="field-head"><span class="sub-label" style="margin:0">cURL</span><button class="btn-copy" type="button" ${registerCopy(g.curl)}>Copiar</button></div>
             <pre>${escapeHtml(g.curl)}</pre>
-          </div>
-          <div class="field-group">
-            <div class="field-head"><span class="sub-label" style="margin:0">Postman (backend_local/)</span><button class="btn-copy" type="button" ${registerCopy(g.postman)}>Copiar</button></div>
-            <pre>${escapeHtml(g.postman)}</pre>
           </div>
           <div class="field-group">
             <div class="field-head"><span class="sub-label" style="margin:0">Python (requests)</span><button class="btn-copy" type="button" ${registerCopy(g.python)}>Copiar</button></div>
@@ -808,12 +855,8 @@ function renderGuidesPage() {
         </section>
 
         <section class="guide-section">
-          <h3>6. Checklist de DevTools / Inspección</h3>
-          <ul class="clean-list">${g.devtools.map((d) => `<li>${escapeHtml(d)}</li>`).join("")}</ul>
-        </section>
-
-        <section class="guide-section">
-          <h3>7. Retos de seguridad y errores comunes</h3>
+          <h3>7. Checklist de DevTools y Errores comunes</h3>
+          <ul class="clean-list" style="margin-bottom:0.75rem">${g.devtools.map((d) => `<li>${escapeHtml(d)}</li>`).join("")}</ul>
           <ul class="clean-list">${g.pitfalls.map((p) => `<li>${escapeHtml(p)}</li>`).join("")}</ul>
         </section>
 
@@ -2371,6 +2414,88 @@ document.addEventListener("DOMContentLoaded", () => {
   ["snip-client-id", "snip-client-secret", "snip-code", "snip-verifier", "snip-device-code", "snip-password", "snip-refresh", "snip-access"].forEach(
     (id) => document.getElementById(id)?.addEventListener("input", renderSnippet)
   );
+
+function validateStateComparison() {
+  const sent = (document.getElementById("tool-state-sent")?.value || "").trim();
+  const recv = (document.getElementById("tool-state-recv")?.value || "").trim();
+  const badge = document.getElementById("tool-state-status");
+  if (!badge) return;
+  if (!sent && !recv) {
+    badge.className = "badge";
+    badge.textContent = "Esperando comparación";
+    return;
+  }
+  if (sent === recv) {
+    badge.className = "badge badge-green";
+    badge.textContent = "✓ Válido (coinciden)";
+  } else {
+    badge.className = "badge badge-red";
+    badge.textContent = "⚠️ Posible ataque CSRF (no coinciden)";
+  }
+}
+
+function renderCurlTool() {
+  const flow = document.getElementById("curl-flow")?.value || "pkce";
+  const step = document.getElementById("curl-step")?.value || "authorize";
+  const env = document.getElementById("curl-env")?.value || "local";
+  const cid = (document.getElementById("curl-cid")?.value || "").trim() || (flow === "pkce" ? "lab-pkce-client" : flow === "authcode" ? "lab-web-client" : flow === "m2m" ? "lab-m2m-client" : flow === "device" ? "lab-device-client" : flow === "implicit" ? "lab-implicit-client" : "lab-ropc-client");
+  const csec = (document.getElementById("curl-csec")?.value || "").trim() || "CLIENT_SECRET";
+  const code = (document.getElementById("curl-code")?.value || "").trim() || "CODE_AQUI";
+  const pkce = (document.getElementById("curl-pkce")?.value || "").trim() || "CODE_VERIFIER_O_CHALLENGE";
+  const refresh = (document.getElementById("curl-refresh")?.value || "").trim() || "REFRESH_TOKEN";
+  const access = (document.getElementById("curl-access")?.value || "").trim() || "ACCESS_TOKEN";
+  const state = (document.getElementById("curl-state")?.value || "").trim() || "state123";
+
+  const authBase = env === "web" ? AUTH_URL : "http://127.0.0.1:8000";
+  const resBase = env === "web" ? RES_URL : "http://127.0.0.1:8001";
+  const redir = `${authBase}/callback${env === "web" ? "/" : ""}`;
+
+  let cmd = "";
+  if (step === "authorize") {
+    const rt = flow === "implicit" ? "token" : "code";
+    const pkcePart = flow === "pkce" ? ` \\\n  --data-urlencode "code_challenge=${pkce}" \\\n  --data-urlencode "code_challenge_method=S256"` : "";
+    cmd = `curl -i -G "${authBase}/authorize" \\\n  --data-urlencode "response_type=${rt}" \\\n  --data-urlencode "client_id=${cid}" \\\n  --data-urlencode "redirect_uri=${redir}" \\\n  --data-urlencode "scope=profile:read products:read" \\\n  --data-urlencode "state=${state}"${pkcePart}`;
+  } else if (step === "device_code") {
+    cmd = `curl -s -X POST "${authBase}/device/code" \\\n  -d "client_id=${cid}" \\\n  -d "scope=profile:read products:read"`;
+  } else if (step === "token") {
+    if (flow === "m2m") {
+      cmd = `curl -s -X POST "${authBase}/token" \\\n  -H "Content-Type: application/x-www-form-urlencoded" \\\n  -d "grant_type=client_credentials" \\\n  -d "client_id=${cid}" \\\n  -d "client_secret=${csec}" \\\n  -d "scope=products:read"`;
+    } else if (flow === "ropc") {
+      cmd = `curl -s -X POST "${authBase}/token" \\\n  -H "Content-Type: application/x-www-form-urlencoded" \\\n  -d "grant_type=password" \\\n  -d "client_id=${cid}" \\\n  -d "username=${appState.student.username || "usuario"}" \\\n  -d "password=${appState.student.passwordHash || "SHA256_HASH"}" \\\n  -d "scope=profile:read products:read"`;
+    } else if (flow === "device") {
+      cmd = `curl -s -X POST "${authBase}/token" \\\n  -H "Content-Type: application/x-www-form-urlencoded" \\\n  -d "grant_type=urn:ietf:params:oauth:grant-type:device_code" \\\n  -d "client_id=${cid}" \\\n  -d "device_code=${code}"`;
+    } else {
+      const extra = flow === "authcode" ? ` \\\n  -d "client_secret=${csec}"` : ` \\\n  -d "code_verifier=${pkce}"`;
+      cmd = `curl -s -X POST "${authBase}/token" \\\n  -H "Content-Type: application/x-www-form-urlencoded" \\\n  -d "grant_type=authorization_code" \\\n  -d "client_id=${cid}" \\\n  -d "code=${code}" \\\n  -d "redirect_uri=${redir}"${extra}`;
+    }
+  } else if (step === "refresh") {
+    cmd = `curl -s -X POST "${authBase}/refresh" \\\n  -H "Content-Type: application/json" \\\n  -d '{"refresh_token": "${refresh}"}'`;
+  } else {
+    const path = step === "profile" ? "/api/profile" : "/api/products";
+    cmd = `curl -i "${resBase}${path}" \\\n  -H "Authorization: Bearer ${access}"`;
+  }
+
+  const outEl = document.getElementById("curl-tool-output");
+  if (outEl) outEl.textContent = cmd;
+}
+
+  document.getElementById("btn-gen-state")?.addEventListener("click", () => {
+    const arr = new Uint8Array(18);
+    crypto.getRandomValues(arr);
+    const s = base64UrlEncode(arr);
+    const genEl = document.getElementById("tool-state-gen");
+    if (genEl) genEl.value = s;
+  });
+  document.getElementById("tool-state-sent")?.addEventListener("input", validateStateComparison);
+  document.getElementById("tool-state-recv")?.addEventListener("input", validateStateComparison);
+
+  ["curl-flow", "curl-step", "curl-env", "curl-cid", "curl-csec", "curl-code", "curl-pkce", "curl-refresh", "curl-access", "curl-state"].forEach(
+    (id) => document.getElementById(id)?.addEventListener("input", renderCurlTool)
+  );
+  ["curl-flow", "curl-step", "curl-env"].forEach(
+    (id) => document.getElementById(id)?.addEventListener("change", renderCurlTool)
+  );
+  renderCurlTool();
 
   document.getElementById("btn-dl-postman-col")?.addEventListener("click", () => {
     downloadJsonFile("oauth_lab.postman_collection.json", buildPostmanCollection());

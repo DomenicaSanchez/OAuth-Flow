@@ -159,7 +159,8 @@
     <!-- PESTAÑA 2: HERRAMIENTAS (una a la vez) -->
     <section id="tab-tools" class="tab-panel">
       <div class="tools-nav" role="tablist">
-        <button class="tool-pill active" data-tool="pkce" type="button">Generador PKCE</button>
+        <button class="tool-pill active" data-tool="pkce" type="button">PKCE y State</button>
+        <button class="tool-pill" data-tool="curl" type="button">cURL</button>
         <button class="tool-pill" data-tool="jwt" type="button">Decodificador JWT</button>
         <button class="tool-pill" data-tool="sha" type="button">Calculadora SHA-256</button>
         <button class="tool-pill" data-tool="snippets" type="button">cURL / Python</button>
@@ -193,6 +194,104 @@
             <button class="btn-copy" data-copy-target="tool-pkce-challenge" type="button">Copiar</button>
           </div>
           <textarea id="tool-pkce-challenge" rows="2" readonly></textarea>
+        </div>
+
+        <hr style="border:0;border-top:1px solid var(--border);margin:1.35rem 0" />
+
+        <div class="card-head" style="margin-bottom:0.75rem">
+          <div>
+            <h3>Generador y Validador de <code>state</code> (Anti-CSRF)</h3>
+            <p class="muted">Genera un <code>state</code> aleatorio URL-safe y compáralo contra el devuelto en <code>/callback</code>.</p>
+          </div>
+          <button id="btn-gen-state" class="btn btn-primary btn-sm" type="button">Generar state</button>
+        </div>
+        <div class="field-group" style="margin-top:0">
+          <div class="field-head">
+            <label for="tool-state-gen">state generado</label>
+            <button class="btn-copy" data-copy-target="tool-state-gen" type="button">Copiar</button>
+          </div>
+          <input id="tool-state-gen" type="text" readonly placeholder="Pulsa 'Generar state'" />
+        </div>
+        <div class="two-col-equal" style="margin-top:0.85rem">
+          <div>
+            <label for="tool-state-sent">state enviado en /authorize</label>
+            <input id="tool-state-sent" type="text" placeholder="Pega el state enviado" />
+          </div>
+          <div>
+            <label for="tool-state-recv">state recibido en /callback</label>
+            <input id="tool-state-recv" type="text" placeholder="Pega el state recibido" />
+          </div>
+        </div>
+        <div class="inline-row" style="margin-top:0.75rem;margin-bottom:0">
+          <span id="tool-state-status" class="badge">Esperando comparación</span>
+        </div>
+      </article>
+
+      <!-- Tool dedicada: Generador / Guía de cURL -->
+      <article id="tool-panel-curl" class="tool-panel card">
+        <div class="card-head">
+          <div>
+            <h2>Generador / Guía de cURL</h2>
+            <p class="muted">Arma el comando <code>curl</code> exacto según el flujo, endpoint y entorno.</p>
+          </div>
+        </div>
+        <div class="form-grid-3" style="margin-bottom:0.85rem">
+          <div>
+            <label for="curl-flow">Flujo</label>
+            <select id="curl-flow">
+              <option value="pkce">Authorization Code + PKCE</option>
+              <option value="authcode">Authorization Code (Confidencial)</option>
+              <option value="m2m">Client Credentials (M2M)</option>
+              <option value="device">Device Code (RFC 8628)</option>
+              <option value="implicit">Implicit (Deprecated)</option>
+              <option value="ropc">Resource Owner Password (Deprecated)</option>
+            </select>
+          </div>
+          <div>
+            <label for="curl-step">Paso / Endpoint</label>
+            <select id="curl-step">
+              <option value="authorize">GET /authorize</option>
+              <option value="token">POST /token</option>
+              <option value="refresh">POST /refresh</option>
+              <option value="profile">GET /api/profile</option>
+              <option value="products">GET /api/products</option>
+              <option value="device_code">POST /device/code</option>
+            </select>
+          </div>
+          <div>
+            <label for="curl-env">Entorno</label>
+            <select id="curl-env">
+              <option value="local">Local (backend_local :8000 / :8001)</option>
+              <option value="web">Web GitHub Pages (basePath)</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-grid-4">
+          <div><label>client_id</label><input id="curl-cid" type="text" placeholder="ej. lab-pkce-client" /></div>
+          <div><label>client_secret</label><input id="curl-csec" type="text" placeholder="(si es confidencial)" /></div>
+          <div><label>code / device_code</label><input id="curl-code" type="text" placeholder="CODE_AQUI" /></div>
+          <div><label>code_verifier / challenge</label><input id="curl-pkce" type="text" placeholder="VERIFIER_O_CHALLENGE" /></div>
+          <div><label>refresh_token</label><input id="curl-refresh" type="text" placeholder="REFRESH_TOKEN" /></div>
+          <div><label>access_token</label><input id="curl-access" type="text" placeholder="ACCESS_TOKEN" /></div>
+          <div><label>state</label><input id="curl-state" type="text" placeholder="STATE_ALEATORIO" /></div>
+        </div>
+        <div class="field-group">
+          <div class="field-head">
+            <span class="sub-label" style="margin:0">Comando cURL generado</span>
+            <button class="btn-copy" data-copy-target="curl-tool-output" type="button">Copiar</button>
+          </div>
+          <pre id="curl-tool-output"></pre>
+        </div>
+        <div class="guide-section" style="margin-top:1rem;padding-top:0.85rem">
+          <h4 class="sub-label">¿Qué significa cada flag de cURL?</h4>
+          <ul class="clean-list">
+            <li><code>-i</code>: incluye los headers HTTP de respuesta (útil para ver <code>302 Found</code> y <code>Location</code>).</li>
+            <li><code>-G</code>: envía los datos <code>-d</code> / <code>--data-urlencode</code> como query string en una petición <code>GET</code>.</li>
+            <li><code>-X POST</code>: indica el método HTTP (<code>POST</code>).</li>
+            <li><code>-H "..."</code>: agrega un header HTTP (como <code>Content-Type</code> o <code>Authorization: Bearer ...</code>).</li>
+            <li><code>-d "..."</code>: envía parámetros en el cuerpo (<code>application/x-www-form-urlencoded</code> o JSON).</li>
+            <li><code>--data-urlencode "..."</code>: codifica espacios (<code>%20</code>) y caracteres especiales de forma segura en URLs.</li>
+          </ul>
         </div>
       </article>
 

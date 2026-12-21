@@ -1,7 +1,7 @@
 "use strict";
 
 /**
- * Guías de estudio completas para los 6 flujos OAuth 2.0 (100% offline, SVG nativo).
+ * Guías de estudio completas para los 6 flujos OAuth 2.0 (Analogía + Técnica + Postman).
  */
 (function (global) {
   function buildSequenceSvg(actors, steps, options = {}) {
@@ -39,8 +39,7 @@
         const tag = isFront ? " [Front]" : s.channel === "back" ? " [Back]" : "";
 
         if (x1 === x2) {
-          return `
-            <text x="${x1}" y="${y - 3}" text-anchor="middle" fill="${color}" font-size="9.5" font-weight="600">${idx + 1}. ${s.label}</text>`;
+          return `<text x="${x1}" y="${y - 3}" text-anchor="middle" fill="${color}" font-size="9.5" font-weight="600">${idx + 1}. ${s.label}</text>`;
         }
         return `
           <line x1="${x1}" y1="${y}" x2="${x2 - dir * 5}" y2="${y}" stroke="${color}" stroke-width="1.5" ${dash} />
@@ -77,12 +76,77 @@
       title: "1. Authorization Code + PKCE (RFC 7636)",
       badge: { text: "Principal · Recomendado", cls: "badge-green" },
       summary:
-        "Es el estándar moderno recomendado por OAuth 2.1 para aplicaciones web, SPAs y móviles. Analogía: es como dejar un paquete en un casillero con un candado cuyo código secreto solo conoces tú: entregas el candado cerrado al inicio (code_challenge) y solo quien tiene la llave original (code_verifier) puede abrirlo en el intercambio final.",
+        "Analogía del mensajero y la bóveda: tú (User) eres el dueño de la cuenta; la app (Client) es tu mensajero; el Auth Server es el guardia de seguridad; y el Resource Server es la bóveda (/api/profile y /api/products). Primero fabricas una llave secreta (code_verifier) y un candado cerrado (code_challenge). El guardia te da un boleto temporal de un solo uso (code) con una contraseña de recibo (state). Luego el mensajero entrega el boleto + la llave original para recibir un pase VIP temporal (access_token) y un cupón de renovación (refresh_token).",
+      doubleSteps: [
+        {
+          title: "1. Fabricar llave y candado (Par PKCE)",
+          analogy: "Creas tu llave secreta y cierras el candado con SHA-256 para que nadie pueda copiar la llave viendo el candado.",
+          exactAction: "Ve a Herramientas → Generador PKCE, genera el par y pega code_verifier (43–128 chars) y code_challenge (S256) en el Paso 1 del Lab. Pulsa Validar PKCE.",
+        },
+        {
+          title: "2. Pedir permiso (GET /authorize)",
+          analogy: "El mensajero lleva el candado cerrado al guardia para pedir permiso de entrar a la bóveda.",
+          exactAction: "Completa: response_type='code', client_id='lab-pkce-client', redirect_uri exacta con '/' final (<basePath>/callback/), scope='profile:read products:read', state aleatorio, code_challenge y code_challenge_method='S256'. Advertencia: NO pegues el code_verifier aquí.",
+        },
+        {
+          title: "3. Identificarte y recibir el boleto (Login → /callback)",
+          analogy: "Tú te identificas ante el guardia y él te entrega un boleto temporal junto con tu contraseña de recibo.",
+          exactAction: "Ingresa tu username (parte antes de @) y tu hash SHA256('DEVSECGR2SW' + email + codigo_unico). En /callback, verifica que state coincida y copia el code manualmente.",
+        },
+        {
+          title: "4. Canjear boleto + llave (POST /token)",
+          analogy: "El mensajero vuelve con el boleto y la llave secreta original; el guardia comprueba que la llave abre el candado y entrega el pase VIP.",
+          exactAction: "En /token elige grant_type='authorization_code', pega code, client_id='lab-pkce-client', redirect_uri exacta y code_verifier (sin client_secret).",
+        },
+        {
+          title: "5. Renovar el pase VIP (POST /refresh)",
+          analogy: "Cuando el pase VIP vence, usas el cupón de renovación para obtener un pase nuevo sin volver a hacer fila.",
+          exactAction: "En /refresh pega únicamente el refresh_token (no el access_token). Cada uso rota el refresh_token e invalida el anterior.",
+        },
+        {
+          title: "6. Abrir la bóveda (GET /api/profile y /api/products)",
+          analogy: "Muestras el pase VIP en la puerta de la bóveda para leer tu perfil y el catálogo de productos.",
+          exactAction: "En /api/profile y /api/products escribe 'Bearer <access_token>' en el header Authorization.",
+        },
+      ],
+      postmanSteps: [
+        {
+          name: "POST /token (Canjear code + PKCE)",
+          methodLocal: "POST http://127.0.0.1:8000/token",
+          methodWeb: "POST https://domenicasanchez.github.io/OAuth-Flow/token/",
+          params: "Ninguno",
+          auth: "No Auth (cliente público)",
+          headers: "Content-Type: application/x-www-form-urlencoded",
+          body: "x-www-form-urlencoded → grant_type=authorization_code, client_id=lab-pkce-client, code=..., redirect_uri=..., code_verifier=...",
+        },
+        {
+          name: "POST /refresh (Renovar access_token)",
+          methodLocal: "POST http://127.0.0.1:8000/refresh",
+          methodWeb: "POST https://domenicasanchez.github.io/OAuth-Flow/refresh/",
+          params: "Ninguno",
+          auth: "No Auth",
+          headers: "Content-Type: application/json",
+          body: 'raw → JSON → {"refresh_token": "eyJ..."}',
+        },
+        {
+          name: "GET /api/profile y /api/products",
+          methodLocal: "GET http://127.0.0.1:8001/api/profile",
+          methodWeb: "GET https://domenicasanchez.github.io/OAuth-Flow/api/profile/",
+          params: "Ninguno",
+          auth: "Bearer Token → pega solo eyJ... (SIN escribir la palabra Bearer)",
+          headers: "Accept: application/json",
+          body: "Ninguno",
+        },
+      ],
+      postmanChecklist: [
+        "400 invalid_grant: el code ya fue usado (un solo uso), expiró (300s) o code_verifier no corresponde al code_challenge.",
+        "400 invalid_grant por redirect_uri: verifica que no sobre ni falte una barra '/' al final respecto al usado en /authorize.",
+        "401 Unauthorized en /api/*: el token expiró o escribiste 'Bearer Bearer eyJ...' (en la pestaña Bearer Token de Postman se pega solo eyJ...).",
+      ],
       fundamentals: [
-        "Roles: Resource Owner (usuario), Client (app pública o confidencial), Authorization Server (:8000) y Resource Server (:8001).",
-        "Bearer Tokens (RFC 6750): el access_token (JWT HS256) se envía en Authorization: Bearer <token>.",
-        "Refresh Tokens: se emite junto al access_token y se rota en cada llamada a POST /refresh (el anterior queda revocado).",
-        "Errores estándar: 400 invalid_grant (code reutilizado o code_verifier erróneo), 401 Unauthorized (token ausente/expirado) y 403 Forbidden (scope insuficiente).",
+        "Roles: User, Client (público o confidencial), Authorization Server y Resource Server.",
+        "Bearer Tokens (RFC 6750) y Refresh Tokens con rotación en POST /refresh.",
+        "Errores estándar: 400 invalid_grant, 401 Unauthorized, 403 Forbidden.",
       ],
       actors: ["User", "Client", "Auth Server", "Resource Server"],
       seqSteps: [
@@ -99,33 +163,30 @@
         ["Resource Server", "http://127.0.0.1:8001 (local) / <basePath> (web)"],
         ["client_id", "lab-pkce-client"],
         ["client_type", "public (sin client_secret)"],
-        ["redirect_uri", "<auth_url>/callback"],
+        ["redirect_uri", "<auth_url>/callback/"],
         ["scopes", "profile:read products:read"],
         ["grant_type", "authorization_code (y refresh_token en /refresh)"],
         ["response_type", "code (con code_challenge_method=S256)"],
       ],
-      curl: `# 1. Autorización en navegador:\n# http://127.0.0.1:8000/authorize?response_type=code&client_id=lab-pkce-client&redirect_uri=http://127.0.0.1:8000/callback&scope=profile:read%20products:read&state=xyz123&code_challenge=<CHALLENGE>&code_challenge_method=S256\n\n# 2. Canjear code por tokens:\ncurl -s -X POST "http://127.0.0.1:8000/token" \\\n  -d "grant_type=authorization_code" \\\n  -d "client_id=lab-pkce-client" \\\n  -d "code=<CODE>" \\\n  -d "redirect_uri=http://127.0.0.1:8000/callback" \\\n  -d "code_verifier=<VERIFIER>"\n\n# 3. Renovar con refresh_token:\ncurl -s -X POST "http://127.0.0.1:8000/refresh" \\\n  -H "Content-Type: application/json" \\\n  -d '{"refresh_token": "<REFRESH_TOKEN>"}'\n\n# 4. Consumir API:\ncurl -s "http://127.0.0.1:8001/api/profile" -H "Authorization: Bearer <ACCESS_TOKEN>"`,
-      postman: "Importa backend_local/postman/oauth_lab.postman_collection.json y usa la carpeta 'Lab 2 — Authorization Code + PKCE' apuntando a {{auth_url}} (http://127.0.0.1:8000).",
-      python: `import base64, hashlib, secrets, requests\n\nverifier = secrets.token_urlsafe(64)[:64]\nchallenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")\nprint("Abre en navegador /authorize con code_challenge:", challenge)\n\ncode = input("Pega el code de /callback: ").strip()\ntokens = requests.post("http://127.0.0.1:8000/token", data={\n    "grant_type": "authorization_code",\n    "client_id": "lab-pkce-client",\n    "code": code,\n    "redirect_uri": "http://127.0.0.1:8000/callback",\n    "code_verifier": verifier,\n}).json()\nprint("Profile:", requests.get("http://127.0.0.1:8001/api/profile", headers={"Authorization": f"Bearer {tokens['access_token']}"}).json())`,
+      curl: `curl -s -X POST "http://127.0.0.1:8000/token" \\\n  -d "grant_type=authorization_code" \\\n  -d "client_id=lab-pkce-client" \\\n  -d "code=<CODE>" \\\n  -d "redirect_uri=http://127.0.0.1:8000/callback" \\\n  -d "code_verifier=<VERIFIER>"`,
+      postman: "Usa la carpeta 'Lab 2 — Authorization Code + PKCE' en backend_local/postman/.",
+      python: `import requests\ntokens = requests.post("http://127.0.0.1:8000/token", data={"grant_type": "authorization_code", "client_id": "lab-pkce-client", "code": "<CODE>", "redirect_uri": "http://127.0.0.1:8000/callback", "code_verifier": "<VERIFIER>"}).json()\nprint(tokens)`,
       devtools: [
-        "Activar 'Preserve log' en Network para no perder el 302 Found de /authorize hacia /callback.",
-        "Confirmar que code_verifier NO aparece en la URL de GET /authorize (solo code_challenge).",
-        "Confirmar que no hay client_secret en el navegador.",
-        "Verificar header Cache-Control: no-store en la respuesta de POST /token.",
+        "Activar 'Preserve log' en Network para ver el 302 Found.",
+        "Confirmar que code_verifier NO viaja en GET /authorize.",
+        "Verificar Cache-Control: no-store en POST /token.",
       ],
       pitfalls: [
-        "redirect_uri en POST /token debe coincidir carácter por carácter (incluyendo '/' final si lo usaste) con el de /authorize.",
-        "Scopes separados por espacio codificado como %20 en la URL.",
-        "El authorization_code es de un solo uso; si repites POST /token obtendrás 400 invalid_grant.",
-        "Validar state al volver de /callback para evitar CSRF.",
-        "No confundir code_challenge (hash enviado en /authorize) con code_verifier (secreto enviado en /token).",
+        "redirect_uri debe coincidir exactamente entre /authorize y /token.",
+        "El code es de un solo uso; repetir POST /token devuelve 400 invalid_grant.",
+        "No confundir code_challenge (hash) con code_verifier (secreto original).",
       ],
       resources: [
-        ["RFC 6749 (OAuth 2.0)", "https://datatracker.ietf.org/doc/html/rfc6749"],
+        ["RFC 6749", "https://datatracker.ietf.org/doc/html/rfc6749"],
         ["RFC 7636 (PKCE)", "https://datatracker.ietf.org/doc/html/rfc7636"],
-        ["RFC 6750 (Bearer Token)", "https://datatracker.ietf.org/doc/html/rfc6750"],
-        ["RFC 9700 (Security BCP)", "https://datatracker.ietf.org/doc/html/rfc9700"],
-        ["OAuth 2.1 Draft", "https://oauth.net/2.1/"],
+        ["RFC 6750 (Bearer)", "https://datatracker.ietf.org/doc/html/rfc6750"],
+        ["RFC 9700", "https://datatracker.ietf.org/doc/html/rfc9700"],
+        ["OAuth 2.1", "https://oauth.net/2.1/"],
       ],
     },
 
@@ -134,12 +195,47 @@
       title: "2. Authorization Code (Cliente Confidencial)",
       badge: { text: "Confidencial", cls: "badge-blue" },
       summary:
-        "Flujo clásico para aplicaciones con backend propio capaz de guardar un secreto (client_secret). Analogía: un huésped recibe un ticket temporal en recepción (code) y luego el conserje del hotel (backend) lo cambia en privado usando la llave maestra del hotel (client_secret).",
+        "Analogía del huésped y el conserje: tú recibes un ticket temporal en recepción (code) tras identificarte, y luego el servidor del hotel (Client backend) va por la puerta trasera y cambia ese ticket usando la llave maestra del hotel (client_secret) que ningún cliente ve.",
+      doubleSteps: [
+        {
+          title: "1. Pedir autorización (GET /authorize)",
+          analogy: "El conserje te envía a recepción con una solicitud firmada con tu número de recibo (state).",
+          exactAction: "Completa response_type='code', client_id='lab-web-client', redirect_uri exacta (<basePath>/callback/), scope='profile:read products:read' y state aleatorio.",
+        },
+        {
+          title: "2. Login y recepción del ticket (/authorize → /callback)",
+          analogy: "Te identificas en recepción y obtienes el ticket temporal (code).",
+          exactAction: "Ingresa tu username y hash SHA-256. Copia el code desde /callback y valida que state coincida.",
+        },
+        {
+          title: "3. Canjear ticket con llave maestra (POST /token)",
+          analogy: "El backend entrega el ticket + client_secret por el canal privado.",
+          exactAction: "En /token usa grant_type='authorization_code', client_id='lab-web-client', client_secret='lab-web-secret', code y redirect_uri exacta.",
+        },
+        {
+          title: "4. Consumir API y renovar (/api/* y /refresh)",
+          analogy: "Usas tu pase VIP en la bóveda o el cupón de renovación.",
+          exactAction: "Usa 'Bearer <access_token>' en /api/profile y /api/products.",
+        },
+      ],
+      postmanSteps: [
+        {
+          name: "POST /token (Confidencial)",
+          methodLocal: "POST http://127.0.0.1:8000/token",
+          methodWeb: "POST https://domenicasanchez.github.io/OAuth-Flow/token/",
+          params: "Ninguno",
+          auth: "No Auth (si envías secreto en body) o Basic Auth (client_id / client_secret)",
+          headers: "Content-Type: application/x-www-form-urlencoded",
+          body: "x-www-form-urlencoded → grant_type=authorization_code, client_id=lab-web-client, client_secret=lab-web-secret, code=..., redirect_uri=...",
+        },
+      ],
+      postmanChecklist: [
+        "401 invalid_client: client_secret incorrecto o faltante.",
+        "400 invalid_grant: code ya utilizado o redirect_uri distinto.",
+      ],
       fundamentals: [
-        "Roles: User, Client confidencial (backend), Authorization Server y Resource Server.",
-        "Bearer Tokens (RFC 6750): el access_token se envía en Authorization: Bearer <token>.",
-        "Refresh Tokens: se emite junto al access_token y permite renovar sesiones sin volver a pedir login.",
-        "Errores estándar: 400 invalid_grant (code expirado/reutilizado), 401 invalid_client (client_secret erróneo), 401/403 en Resource Server.",
+        "El client_secret solo vive en el backend (nunca en navegador).",
+        "Emite access_token + refresh_token; code de un solo uso (máx. 10 min).",
       ],
       actors: ["User", "Client (Backend)", "Auth Server", "Resource Server"],
       seqSteps: [
@@ -154,30 +250,20 @@
         ["Authorization Server", "http://127.0.0.1:8000 (local) / <basePath> (web)"],
         ["Resource Server", "http://127.0.0.1:8001 (local) / <basePath> (web)"],
         ["client_id", "lab-web-client"],
-        ["client_type", "confidential (requiere client_secret)"],
-        ["redirect_uri", "<auth_url>/callback"],
+        ["client_type", "confidential"],
+        ["redirect_uri", "<auth_url>/callback/"],
         ["scopes", "profile:read products:read"],
         ["grant_type", "authorization_code"],
         ["response_type", "code"],
       ],
-      curl: `curl -s -X POST "http://127.0.0.1:8000/token" \\\n  -H "Content-Type: application/x-www-form-urlencoded" \\\n  -d "grant_type=authorization_code" \\\n  -d "client_id=lab-web-client" \\\n  -d "client_secret=<CLIENT_SECRET>" \\\n  -d "code=<CODE>" \\\n  -d "redirect_uri=http://127.0.0.1:8000/callback"`,
-      postman: "Usa la carpeta 'Lab 1 — Authorization Code' en Postman. Puedes enviar client_id/client_secret en el body o mediante Authorization: Basic.",
-      python: `import requests\n\ncode = input("Pega el code de /callback: ").strip()\nr = requests.post("http://127.0.0.1:8000/token", data={\n    "grant_type": "authorization_code",\n    "client_id": "lab-web-client",\n    "client_secret": "lab-web-secret",\n    "code": code,\n    "redirect_uri": "http://127.0.0.1:8000/callback",\n})\nprint(r.status_code, r.json())`,
-      devtools: [
-        "Activar 'Preserve log' para observar el 302 Found hacia /callback?code=...&state=....",
-        "Confirmar que client_secret nunca aparece en el navegador ni en la URL de /authorize.",
-        "Verificar Cache-Control: no-store en /token.",
-      ],
-      pitfalls: [
-        "Usar client_secret en JavaScript del navegador compromete la confidencialidad del cliente.",
-        "Code de vida corta (máx. 10 min) y un solo uso.",
-        "Coincidencia exacta de redirect_uri y validación de state contra CSRF.",
-      ],
+      curl: `curl -s -X POST "http://127.0.0.1:8000/token" \\\n  -d "grant_type=authorization_code" -d "client_id=lab-web-client" -d "client_secret=<SECRET>" -d "code=<CODE>" -d "redirect_uri=http://127.0.0.1:8000/callback"`,
+      postman: "Carpeta 'Lab 1 — Authorization Code' en backend_local/postman/.",
+      python: `import requests\nr = requests.post("http://127.0.0.1:8000/token", data={"grant_type": "authorization_code", "client_id": "lab-web-client", "client_secret": "lab-web-secret", "code": "<CODE>", "redirect_uri": "http://127.0.0.1:8000/callback"})\nprint(r.json())`,
+      devtools: ["Activar 'Preserve log' para ver el 302.", "Confirmar que client_secret nunca aparece en el frontend."],
+      pitfalls: ["No exponer client_secret en SPA/móvil.", "Validar state contra CSRF."],
       resources: [
         ["RFC 6749 §4.1", "https://datatracker.ietf.org/doc/html/rfc6749#section-4.1"],
-        ["RFC 6750 (Bearer)", "https://datatracker.ietf.org/doc/html/rfc6750"],
-        ["RFC 9700 (Security BCP)", "https://datatracker.ietf.org/doc/html/rfc9700"],
-        ["OAuth 2.1", "https://oauth.net/2.1/"],
+        ["RFC 9700", "https://datatracker.ietf.org/doc/html/rfc9700"],
       ],
     },
 
@@ -186,48 +272,62 @@
       title: "3. Client Credentials (M2M)",
       badge: { text: "M2M", cls: "badge-amber" },
       summary:
-        "Autenticación directa entre dos servicios (máquina a máquina) sin intervención humana. Analogía: un camión de reparto que entra a la bodega mostrando la credencial corporativa de la empresa, sin representar a ningún cliente individual.",
-      fundamentals: [
-        "Roles: Client confidencial (servicio backend), Authorization Server y Resource Server (no hay usuario).",
-        "Bearer Tokens (RFC 6750): el access_token identifica al servicio (sub = client_id).",
-        "Sin Refresh Token: cuando expira el access_token, el cliente pide uno nuevo directo a POST /token.",
-        "Errores estándar: 401 invalid_client, 400 invalid_scope (ej. pedir profile:read), 403 Forbidden en /api/profile.",
+        "Analogía del camión de reparto corporativo: la empresa (Client) muestra su credencial corporativa directamente en la puerta de seguridad para retirar mercancía autorizada, sin representar a ningún usuario humano.",
+      doubleSteps: [
+        {
+          title: "1. Autenticación directa del servicio (POST /token)",
+          analogy: "El camión muestra su ID y secreto corporativo directamente al guardia.",
+          exactAction: "En /token usa grant_type='client_credentials', client_id='lab-m2m-client', client_secret='lab-m2m-secret' y scope='products:read'.",
+        },
+        {
+          title: "2. Recibir pase sin cupón de renovación",
+          analogy: "El guardia entrega solo el pase temporal; cuando venza, el camión vuelve a mostrar su credencial corporativa.",
+          exactAction: "Verifica que la respuesta NO contiene refresh_token y copia el access_token.",
+        },
+        {
+          title: "3. Consultar productos y probar 403",
+          analogy: "El pase solo abre el pasillo de productos, no la oficina de perfiles de usuario.",
+          exactAction: "Llama a /api/products (200 OK) y prueba /api/profile para ver 403 Forbidden.",
+        },
       ],
+      postmanSteps: [
+        {
+          name: "POST /token (M2M)",
+          methodLocal: "POST http://127.0.0.1:8000/token",
+          methodWeb: "POST https://domenicasanchez.github.io/OAuth-Flow/token/",
+          params: "Ninguno",
+          auth: "No Auth (o Basic Auth con client_id / client_secret)",
+          headers: "Content-Type: application/x-www-form-urlencoded",
+          body: "x-www-form-urlencoded → grant_type=client_credentials, client_id=lab-m2m-client, client_secret=lab-m2m-secret, scope=products:read",
+        },
+      ],
+      postmanChecklist: [
+        "400 invalid_scope: si pides 'profile:read', lab-m2m-client no lo tiene permitido.",
+        "403 Forbidden: llamar a /api/profile con token M2M.",
+      ],
+      fundamentals: ["Sin usuario ni /authorize.", "No emite refresh_token.", "Menor privilegio en scopes."],
       actors: ["Client (Servicio)", "Auth Server", "Resource Server"],
       seqSteps: [
         { from: 0, to: 1, label: "POST /token (client_credentials + secret)", channel: "back" },
         { from: 1, to: 0, label: "200 access_token (sin refresh_token)", channel: "res" },
         { from: 0, to: 2, label: "GET /api/products (Bearer)", channel: "back" },
-        { from: 2, to: 0, label: "200 OK / 403 si falta scope", channel: "res" },
       ],
       envTable: [
         ["Authorization Server", "http://127.0.0.1:8000 (local) / <basePath> (web)"],
         ["Resource Server", "http://127.0.0.1:8001 (local) / <basePath> (web)"],
         ["client_id", "lab-m2m-client"],
-        ["client_type", "confidential (requiere client_secret)"],
+        ["client_type", "confidential"],
         ["redirect_uri", "No aplica"],
         ["scopes", "products:read"],
         ["grant_type", "client_credentials"],
-        ["response_type", "No aplica (no usa /authorize)"],
+        ["response_type", "No aplica"],
       ],
-      curl: `curl -s -X POST "http://127.0.0.1:8000/token" \\\n  -d "grant_type=client_credentials" \\\n  -d "client_id=lab-m2m-client" \\\n  -d "client_secret=<CLIENT_SECRET>" \\\n  -d "scope=products:read"\n\ncurl -s "http://127.0.0.1:8001/api/products" -H "Authorization: Bearer <ACCESS_TOKEN>"`,
-      postman: "Usa la carpeta 'Lab 3 — Client Credentials (M2M)'. Prueba llamar a /api/profile para verificar el 403 Forbidden.",
-      python: `import requests\n\ntok = requests.post("http://127.0.0.1:8000/token", data={\n    "grant_type": "client_credentials",\n    "client_id": "lab-m2m-client",\n    "client_secret": "lab-m2m-secret",\n    "scope": "products:read",\n}).json()\nprint("Products:", requests.get("http://127.0.0.1:8001/api/products", headers={"Authorization": f"Bearer {tok['access_token']}"}).json())`,
-      devtools: [
-        "No hay redirecciones ni /authorize.",
-        "Confirmar en la respuesta JSON de /token que NO existe el campo refresh_token.",
-        "Verificar Cache-Control: no-store.",
-      ],
-      pitfalls: [
-        "Nunca exponer client_secret en apps SPA o móviles.",
-        "Solicitar scopes excesivos viola el principio de menor privilegio.",
-        "Intentar llamar a /api/profile con scope products:read devuelve 403 Forbidden.",
-      ],
-      resources: [
-        ["RFC 6749 §4.4", "https://datatracker.ietf.org/doc/html/rfc6749#section-4.4"],
-        ["RFC 6750", "https://datatracker.ietf.org/doc/html/rfc6750"],
-        ["RFC 9700", "https://datatracker.ietf.org/doc/html/rfc9700"],
-      ],
+      curl: `curl -s -X POST "http://127.0.0.1:8000/token" -d "grant_type=client_credentials" -d "client_id=lab-m2m-client" -d "client_secret=<SECRET>" -d "scope=products:read"`,
+      postman: "Carpeta 'Lab 3 — Client Credentials (M2M)' en backend_local/postman/.",
+      python: `import requests\nprint(requests.post("http://127.0.0.1:8000/token", data={"grant_type": "client_credentials", "client_id": "lab-m2m-client", "client_secret": "lab-m2m-secret", "scope": "products:read"}).json())`,
+      devtools: ["Confirmar ausencia de refresh_token en la respuesta."],
+      pitfalls: ["Nunca usar en navegador o apps móviles."],
+      resources: [["RFC 6749 §4.4", "https://datatracker.ietf.org/doc/html/rfc6749#section-4.4"]],
     },
 
     device: {
@@ -235,49 +335,78 @@
       title: "4. Device Code (RFC 8628)",
       badge: { text: "RFC 8628", cls: "badge-blue" },
       summary:
-        "Diseñado para dispositivos sin navegador cómodo (Smart TVs, consolas, CLI, IoT). Analogía: tu televisor muestra un código corto en pantalla para que tú lo apruebes desde el navegador de tu teléfono mientras el televisor espera consultando periódicamente.",
-      fundamentals: [
-        "Roles: User (en navegador secundario), Client (dispositivo limitado), Authorization Server y Resource Server.",
-        "Bearer + Refresh Tokens: al aprobar en /device, el polling devuelve access_token y refresh_token.",
-        "Errores estándar de polling: 400 authorization_pending, 400 slow_down (si excedes interval), 400 access_denied, 400 expired_token.",
+        "Analogía del televisor y el teléfono: la Smart TV no tiene teclado cómodo, así que pide al guardia un código corto (user_code) para mostrar en pantalla y un código largo secreto (device_code) para ir preguntando cada 5 segundos si ya aprobaste desde tu teléfono.",
+      doubleSteps: [
+        {
+          title: "1. Pedir códigos (POST /device/code)",
+          analogy: "El televisor pide un código corto para ti y un ticket secreto para él.",
+          exactAction: "En /device/code envía client_id='lab-device-client' y scope='profile:read products:read'.",
+        },
+        {
+          title: "2. Copiar user_code y device_code",
+          analogy: "El televisor muestra el código corto en pantalla.",
+          exactAction: "Copia manualmente user_code (para /device) y device_code (para /token).",
+        },
+        {
+          title: "3. Vincular en otro navegador (/device)",
+          analogy: "Desde tu teléfono entras a /device, escribes el código corto y autorizas.",
+          exactAction: "Abre /device en otra pestaña, escribe user_code, autentícate y pulsa Autorizar.",
+        },
+        {
+          title: "4. Hacer polling en POST /token",
+          analogy: "El televisor pregunta al guardia si ya aprobaste, respetando el tiempo de espera (interval).",
+          exactAction: "En /token usa grant_type='urn:ietf:params:oauth:grant-type:device_code', client_id='lab-device-client' y device_code. Antes de aprobar verás 400 authorization_pending.",
+        },
       ],
+      postmanSteps: [
+        {
+          name: "1. POST /device/code",
+          methodLocal: "POST http://127.0.0.1:8000/device/code",
+          methodWeb: "POST https://domenicasanchez.github.io/OAuth-Flow/device/code/",
+          params: "Ninguno",
+          auth: "No Auth",
+          headers: "Content-Type: application/x-www-form-urlencoded",
+          body: "x-www-form-urlencoded → client_id=lab-device-client, scope=profile:read products:read",
+        },
+        {
+          name: "2. POST /token (Polling)",
+          methodLocal: "POST http://127.0.0.1:8000/token",
+          methodWeb: "POST https://domenicasanchez.github.io/OAuth-Flow/token/",
+          params: "Ninguno",
+          auth: "No Auth",
+          headers: "Content-Type: application/x-www-form-urlencoded",
+          body: "x-www-form-urlencoded → grant_type=urn:ietf:params:oauth:grant-type:device_code, client_id=lab-device-client, device_code=...",
+        },
+      ],
+      postmanChecklist: [
+        "400 authorization_pending: normal antes de aprobar en /device.",
+        "400 slow_down: esperaste menos de 5 segundos entre intentos.",
+      ],
+      fundamentals: ["Separa user_code (humano) de device_code (dispositivo).", "Respetar interval (5s)."],
       actors: ["User (Móvil)", "Client (TV/CLI)", "Auth Server", "Resource Server"],
       seqSteps: [
         { from: 1, to: 2, label: "POST /device/code", channel: "back" },
         { from: 2, to: 1, label: "device_code + user_code + interval", channel: "res" },
         { from: 0, to: 2, label: "Abrir /device e ingresar user_code", channel: "front" },
         { from: 1, to: 2, label: "POST /token (polling device_code)", channel: "back" },
-        { from: 2, to: 1, label: "400 pending → 200 access_token", channel: "res" },
-        { from: 1, to: 3, label: "GET /api/profile (Bearer)", channel: "back" },
+        { from: 2, to: 1, label: "200 access_token + refresh_token", channel: "res" },
       ],
       envTable: [
         ["Authorization Server", "http://127.0.0.1:8000 (local) / <basePath> (web)"],
         ["Resource Server", "http://127.0.0.1:8001 (local) / <basePath> (web)"],
         ["client_id", "lab-device-client"],
         ["client_type", "public"],
-        ["redirect_uri", "No aplica (usa verification_uri: /device)"],
+        ["redirect_uri", "No aplica"],
         ["scopes", "profile:read products:read"],
         ["grant_type", "urn:ietf:params:oauth:grant-type:device_code"],
-        ["response_type", "No aplica (usa POST /device/code)"],
+        ["response_type", "No aplica"],
       ],
-      curl: `# 1. Solicitar códigos:\ncurl -s -X POST "http://127.0.0.1:8000/device/code" -d "client_id=lab-device-client" -d "scope=profile:read products:read"\n\n# 2. Aprobar en /device (navegador o POST):\ncurl -s -X POST "http://127.0.0.1:8000/device" -d "user_code=<USER_CODE>" -d "username=<USER>" -d "password=<SHA256>" -d "action=approve"\n\n# 3. Polling en /token (respetar interval 5s):\ncurl -s -X POST "http://127.0.0.1:8000/token" -d "grant_type=urn:ietf:params:oauth:grant-type:device_code" -d "client_id=lab-device-client" -d "device_code=<DEVICE_CODE>"`,
-      postman: "Usa la carpeta 'Lab 6 — Device Code (RFC 8628)' siguiendo los 3 requests en orden y esperando el interval.",
-      python: `import time, requests\n\ndc = requests.post("http://127.0.0.1:8000/device/code", data={"client_id": "lab-device-client", "scope": "profile:read products:read"}).json()\nprint("Ve a:", dc["verification_uri"], "Código:", dc["user_code"])\ninput("Presiona Enter tras aprobar en /device...")\ntime.sleep(dc["interval"])\ntok = requests.post("http://127.0.0.1:8000/token", data={"grant_type": "urn:ietf:params:oauth:grant-type:device_code", "client_id": "lab-device-client", "device_code": dc["device_code"]}).json()\nprint(tok)`,
-      devtools: [
-        "Observar respuestas 400 authorization_pending antes de aprobar en /device.",
-        "Confirmar 400 slow_down si el intervalo entre POST /token es menor a 5 segundos.",
-        "Verificar Cache-Control: no-store en /device/code y /token.",
-      ],
-      pitfalls: [
-        "Confundir device_code (secreto para polling) con user_code (código corto para el humano).",
-        "No respetar el interval devuelto provoca rate limiting (slow_down).",
-        "Mostrar siempre la verification_uri completa para evitar phishing.",
-      ],
-      resources: [
-        ["RFC 8628 (Device Flow)", "https://datatracker.ietf.org/doc/html/rfc8628"],
-        ["RFC 6750", "https://datatracker.ietf.org/doc/html/rfc6750"],
-        ["RFC 9700", "https://datatracker.ietf.org/doc/html/rfc9700"],
-      ],
+      curl: `curl -s -X POST "http://127.0.0.1:8000/device/code" -d "client_id=lab-device-client" -d "scope=profile:read products:read"`,
+      postman: "Carpeta 'Lab 6 — Device Code (RFC 8628)' en backend_local/postman/.",
+      python: `import requests\ndc = requests.post("http://127.0.0.1:8000/device/code", data={"client_id": "lab-device-client", "scope": "profile:read products:read"}).json()\nprint(dc["user_code"], dc["verification_uri"])`,
+      devtools: ["Observar 400 authorization_pending y 400 slow_down."],
+      pitfalls: ["No confundir user_code con device_code."],
+      resources: [["RFC 8628", "https://datatracker.ietf.org/doc/html/rfc8628"]],
     },
 
     implicit: {
@@ -285,12 +414,32 @@
       title: "5. Implicit Flow (Deprecated)",
       badge: { text: "DEPRECATED", cls: "badge-red" },
       summary:
-        "Flujo obsoleto donde el Authorization Server devuelve el access_token directamente en el fragmento (#) de la URL tras el login. Analogía: entregar dinero en efectivo por la ventanilla de la calle sin sobre cerrado: cualquiera que mire por encima del hombro puede verlo.",
-      fundamentals: [
-        "Roles: User, Client (SPA), Authorization Server y Resource Server.",
-        "Sin POST /token ni Refresh Token: no hay código intermedio ni renovación silenciosa segura.",
-        "Eliminado en OAuth 2.1: reemplazado completamente por Authorization Code + PKCE.",
+        "Analogía de la ventanilla abierta: en lugar de darte un boleto cerrado para canjear adentro, el guardia saca el pase VIP directo por la ventana (#access_token=...) a la vista de cualquiera (historial del navegador, Referer, extensiones).",
+      doubleSteps: [
+        {
+          title: "1. Pedir token en URL (GET /authorize)",
+          analogy: "Pides el pase directamente por la ventanilla.",
+          exactAction: "Completa response_type='token', client_id='lab-implicit-client', redirect_uri (<basePath>/callback/), scope='profile:read products:read' y state.",
+        },
+        {
+          title: "2. Leer #access_token en /callback",
+          analogy: "Recibes el pase pegado en el fragmento # de la URL, sin boleto intermedio ni cupón de renovación.",
+          exactAction: "Autentícate en /authorize, copia el access_token desde #access_token=... y úsalo en /api/profile.",
+        },
       ],
+      postmanSteps: [
+        {
+          name: "GET /authorize (response_type=token)",
+          methodLocal: "GET http://127.0.0.1:8000/authorize?response_type=token&...",
+          methodWeb: "GET https://domenicasanchez.github.io/OAuth-Flow/authorize/?response_type=token&...",
+          params: "response_type=token, client_id=lab-implicit-client, redirect_uri, scope, state",
+          auth: "No Auth",
+          headers: "Ninguno",
+          body: "Ninguno",
+        },
+      ],
+      postmanChecklist: ["No existe POST /token ni refresh_token en flujo Implicit."],
+      fundamentals: ["Eliminado en OAuth 2.1.", "Sin refresh_token.", "Token expuesto en fragmento #."],
       actors: ["User", "Client (SPA)", "Auth Server", "Resource Server"],
       seqSteps: [
         { from: 1, to: 2, label: "GET /authorize?response_type=token", channel: "front" },
@@ -303,28 +452,17 @@
         ["Resource Server", "http://127.0.0.1:8001 (local) / <basePath> (web)"],
         ["client_id", "lab-implicit-client"],
         ["client_type", "public"],
-        ["redirect_uri", "<auth_url>/callback"],
+        ["redirect_uri", "<auth_url>/callback/"],
         ["scopes", "profile:read products:read"],
         ["grant_type", "No usa POST /token"],
         ["response_type", "token"],
       ],
-      curl: `# Abrir en navegador:\n# http://127.0.0.1:8000/authorize?response_type=token&client_id=lab-implicit-client&redirect_uri=http://127.0.0.1:8000/callback&scope=profile:read%20products:read&state=imp123\n\n# Luego usar el access_token del fragmento #:\ncurl -s "http://127.0.0.1:8001/api/profile" -H "Authorization: Bearer <ACCESS_TOKEN>"`,
-      postman: "En Postman desactiva 'Automatically follow redirects' en el GET /authorize para inspeccionar el header Location con #access_token=....",
-      python: `import requests\nfrom urllib.parse import parse_qs, urlparse\n\n# Simulación de captura del fragmento # tras 302:\nr = requests.post("http://127.0.0.1:8000/authorize", data={"response_type": "token", "client_id": "lab-implicit-client", "redirect_uri": "http://127.0.0.1:8000/callback", "scope": "profile:read products:read", "state": "imp123", "username": "<USER>", "password": "<SHA256>"}, allow_redirects=False)\nfrag = parse_qs(urlparse(r.headers["Location"]).fragment)\nprint("Token en URL:", frag["access_token"][0][:24])`,
-      devtools: [
-        "Activar 'Preserve log' y revisar la URL de /callback#access_token=... en la barra o header Location.",
-        "Comprobar que el fragmento # NO se envía en peticiones HTTP al servidor, pero SÍ queda en el historial del navegador.",
-      ],
-      pitfalls: [
-        "Exposición del token en historial, cabeceras Referer y ataques de open redirector.",
-        "Vulnerable a inyección de tokens (token substitution).",
-        "No usar en proyectos nuevos; usar PKCE.",
-      ],
-      resources: [
-        ["RFC 6749 §4.2", "https://datatracker.ietf.org/doc/html/rfc6749#section-4.2"],
-        ["RFC 9700 (Deprecación)", "https://datatracker.ietf.org/doc/html/rfc9700"],
-        ["OAuth 2.1", "https://oauth.net/2.1/"],
-      ],
+      curl: `curl -i "http://127.0.0.1:8001/api/profile" -H "Authorization: Bearer <ACCESS_TOKEN_DEL_FRAGMENTO>"`,
+      postman: "Desactiva redirects automáticos en Postman para ver el header Location con #access_token=...",
+      python: `# El flujo Implicit está deprecado; usa Authorization Code + PKCE en su lugar.`,
+      devtools: ["Verificar que el token aparece tras '#' en la URL y queda en el historial."],
+      pitfalls: ["Vulnerable a filtración por Referer, historial y open redirectors."],
+      resources: [["RFC 9700", "https://datatracker.ietf.org/doc/html/rfc9700"]],
     },
 
     ropc: {
@@ -332,12 +470,32 @@
       title: "6. Resource Owner Password (Deprecated)",
       badge: { text: "DEPRECATED", cls: "badge-red" },
       summary:
-        "Flujo obsoleto donde el usuario entrega su usuario y contraseña directamente a la aplicación cliente para que esta los envíe a POST /token. Analogía: darle el PIN de tu tarjeta bancaria a un comercio para que él mismo retire el dinero.",
-      fundamentals: [
-        "Roles: User, Client, Authorization Server y Resource Server.",
-        "Rompe la delegación de OAuth: el cliente ve la contraseña del usuario y no soporta MFA ni SSO.",
-        "Eliminado en OAuth 2.1: solo aceptable temporalmente en migraciones legacy.",
+        "Analogía de entregar tu PIN bancario: en lugar de identificarte tú con el guardia, le entregas tu usuario y contraseña directamente a la aplicación cliente para que ella hable con el guardia.",
+      doubleSteps: [
+        {
+          title: "1. Entregar credenciales al cliente",
+          analogy: "Le das tu llave personal directamente al mensajero.",
+          exactAction: "Ingresa tu username y hash SHA-256 en el Paso 1.",
+        },
+        {
+          title: "2. Enviar grant_type=password en POST /token",
+          analogy: "El mensajero presenta tu usuario y contraseña al guardia.",
+          exactAction: "En /token usa grant_type='password', client_id='lab-ropc-client', username, password (SHA-256) y scope='profile:read products:read'.",
+        },
       ],
+      postmanSteps: [
+        {
+          name: "POST /token (grant_type=password)",
+          methodLocal: "POST http://127.0.0.1:8000/token",
+          methodWeb: "POST https://domenicasanchez.github.io/OAuth-Flow/token/",
+          params: "Ninguno",
+          auth: "No Auth",
+          headers: "Content-Type: application/x-www-form-urlencoded",
+          body: "x-www-form-urlencoded → grant_type=password, client_id=lab-ropc-client, username=..., password=..., scope=profile:read products:read",
+        },
+      ],
+      postmanChecklist: ["400 invalid_grant: username o password SHA-256 incorrectos."],
+      fundamentals: ["Eliminado en OAuth 2.1.", "Sin MFA ni SSO.", "Alto riesgo si el cliente es comprometido."],
       actors: ["User", "Client", "Auth Server", "Resource Server"],
       seqSteps: [
         { from: 0, to: 1, label: "Entrega username + password", channel: "front" },
@@ -353,26 +511,14 @@
         ["redirect_uri", "No aplica"],
         ["scopes", "profile:read products:read"],
         ["grant_type", "password"],
-        ["response_type", "No aplica (no usa /authorize)"],
+        ["response_type", "No aplica"],
       ],
-      curl: `curl -s -X POST "http://127.0.0.1:8000/token" \\\n  -d "grant_type=password" \\\n  -d "client_id=lab-ropc-client" \\\n  -d "username=<USER>" \\\n  -d "password=<SHA256>" \\\n  -d "scope=profile:read products:read"`,
-      postman: "Usa la carpeta 'Lab 5 — Resource Owner Password (Deprecated)' enviando {{username}} y {{password_hash}}.",
-      python: `import requests\n\ntok = requests.post("http://127.0.0.1:8000/token", data={\n    "grant_type": "password",\n    "client_id": "lab-ropc-client",\n    "username": "<USER>",\n    "password": "<SHA256>",\n    "scope": "profile:read products:read",\n}).json()\nprint(tok)`,
-      devtools: [
-        "No hay redirección /authorize; las credenciales viajan directo en el body de POST /token.",
-        "Verificar que credenciales erróneas devuelven 400 invalid_grant.",
-        "Verificar Cache-Control: no-store.",
-      ],
-      pitfalls: [
-        "Si el cliente es comprometido, el atacante obtiene contraseñas reales.",
-        "Incompatible con MFA interactivo o login federado (Google/Microsoft).",
-        "Eliminado en OAuth 2.1.",
-      ],
-      resources: [
-        ["RFC 6749 §4.3", "https://datatracker.ietf.org/doc/html/rfc6749#section-4.3"],
-        ["RFC 9700 (Deprecación)", "https://datatracker.ietf.org/doc/html/rfc9700"],
-        ["OAuth 2.1", "https://oauth.net/2.1/"],
-      ],
+      curl: `curl -s -X POST "http://127.0.0.1:8000/token" -d "grant_type=password" -d "client_id=lab-ropc-client" -d "username=<USER>" -d "password=<SHA256>" -d "scope=profile:read products:read"`,
+      postman: "Carpeta 'Lab 5 — Resource Owner Password (Deprecated)' en backend_local/postman/.",
+      python: `import requests\nprint(requests.post("http://127.0.0.1:8000/token", data={"grant_type": "password", "client_id": "lab-ropc-client", "username": "<USER>", "password": "<SHA256>", "scope": "profile:read products:read"}).json())`,
+      devtools: ["Confirmar que las credenciales viajan directo en POST /token sin /authorize."],
+      pitfalls: ["Rompe la delegación de OAuth 2.0."],
+      resources: [["RFC 9700", "https://datatracker.ietf.org/doc/html/rfc9700"]],
     },
   };
 
