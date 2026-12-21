@@ -764,36 +764,18 @@ function routeApp() {
 
   if (path === "/herramientas" || path === "/tools") {
     document.querySelector('.nav-tab[data-tab="tools"]')?.classList.add("active");
-    toolsSec.classList.add("active");
-    document.getElementById("btn-dl-postman-col")?.addEventListener("click", () => {
-    downloadJsonFile("oauth_lab.postman_collection.json", buildPostmanCollection());
-  });
-  document.getElementById("btn-dl-postman-env")?.addEventListener("click", () => {
-    downloadJsonFile("oauth_lab.postman_environment.json", buildPostmanEnvironment());
-  });
-
-  document.getElementById("guide-drawer-close")?.addEventListener("click", closeGuideDrawer);
-  document.getElementById("guide-drawer-backdrop")?.addEventListener("click", (e) => {
-    if (e.target.id === "guide-drawer-backdrop") closeGuideDrawer();
-  });
-  document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") {
-      closeGuideDrawer();
-      closeOAuthModal();
-    }
-  });
-
-  ensureHttpBuilderMounted();
+    toolsSec?.classList.add("active");
+    ensureHttpBuilderMounted();
     const qTool = query.get("tool");
     const qFlow = query.get("flow");
     const qEp = query.get("ep");
     if (qTool) {
       activateToolTab(qTool);
+    } else if (appState.activeTool) {
+      activateToolTab(appState.activeTool);
     }
     if (qFlow || qEp) {
       applyHttpBuilderPreset(qFlow || builderState.flow, qEp || null, true);
-    } else if (appState.activeTool === "builder") {
-      renderHttpBuilder();
     }
     return;
   }
@@ -2901,9 +2883,139 @@ function updateScopeValidator() {
   out.innerHTML = `<span class="badge badge-green">Formato válido (${parts.length} scope(s))</span> ${parts.map((p) => `<code class="guide-field-chip">${escapeHtml(p)}</code>`).join(" ")}`;
 }
 
+const TOOL_INSTRUCTIONS = {
+  pkce: {
+    title: "Instrucciones · PKCE & State",
+    purpose: "Generar y verificar el par criptográfico PKCE (S256) y un state aleatorio anti-CSRF.",
+    steps: [
+      "Pulsa 'Generar Par PKCE' para crear code_verifier (43–128 chars) y code_challenge (S256).",
+      "Si ya tienes un par, usa la sección 'Validar' para comprobar que Base64URL(SHA-256(verifier)) coincide con challenge.",
+      "Genera un state antes de ir a /authorize y compáralo con el recibido en /callback.",
+      "Opcionalmente descarga el script .sh, .ps1 o .py para generarlo desde tu terminal.",
+    ],
+    whenToUse: "Úsala en el Paso 1 y Paso 2 de Lab 2 (Authorization Code + PKCE) y para validar state en cualquier flujo con /authorize.",
+  },
+  builder: {
+    title: "Instrucciones · Constructor HTTP",
+    purpose: "Armar peticiones GET/POST limpias y exportarlas a URL directa, cURL, PowerShell, CMD, Python o Postman.",
+    steps: [
+      "Elige Flujo, Paso/Endpoint y Entorno (Local :8000/:8001, Web GitHub Pages o Personalizado).",
+      "Pulsa 'Cargar plantilla del paso' si quieres partir de las claves estándar, o edita Params, Auth, Headers y Body.",
+      "Copia la URL directa (o ábrela en nueva pestaña si es GET) o elige la pestaña de salida para tu terminal/Postman.",
+    ],
+    whenToUse: "Úsala en cualquier paso de los 6 labs cuando quieras probar la petición en Postman, cURL o navegador.",
+  },
+  jwt: {
+    title: "Instrucciones · JWT & Expiración",
+    purpose: "Inspeccionar el contenido de un access_token o refresh_token JWT y verificar su vigencia.",
+    steps: [
+      "Pega un JWT o usa 'Cargar Access Token' / 'Cargar Refresh Token' si ya ejecutaste POST /token.",
+      "Revisa en la franja superior token_type, client_id, scopes y el contador en vivo de expiración.",
+      "Usa el comparador inferior para contrastar el token original vs el renovado tras POST /refresh.",
+    ],
+    whenToUse: "Úsala tras POST /token o POST /refresh para comprobar scopes (evitar 403) y expiración (evitar 401).",
+  },
+  sha: {
+    title: "Instrucciones · SHA-256 & Codificadores",
+    purpose: "Calcular tu contraseña de clase, codificar Base64URL/URL, generar Basic Auth y parsear URLs de callback.",
+    steps: [
+      "En la sub-pestaña SHA-256 ingresa tu correo institucional y código único para obtener el hash de clase.",
+      "Usa Base64/Base64URL o URL Encode para codificar redirect_uri y scope.",
+      "En 'Basic Auth' genera el header Authorization: Basic para clientes confidenciales.",
+      "En 'Parser de Callback' pega la URL de redirección para extraer y copiar ?code, state o #access_token.",
+    ],
+    whenToUse: "Úsala antes de iniciar sesión en /authorize o /device, y al recibir redirecciones en /callback.",
+  },
+  postman: {
+    title: "Instrucciones · Postman & Scripts",
+    purpose: "Descargar la colección/environment de Postman y scripts automatizados para Linux, Windows y Python.",
+    steps: [
+      "Descarga la Colección (.json) y el Environment (.json) e impórtalos en Postman.",
+      "Arranca backend_local/ en los puertos 8000 y 8001 usando el script start_local (.sh o .ps1).",
+      "En el Centro de descargas elige tu sistema (.sh, .ps1 o .py) y descarga el script de prueba del flujo.",
+    ],
+    whenToUse: "Úsala cuando practiques peticiones POST reales contra backend_local/ o un servidor de examen.",
+  },
+  ref: {
+    title: "Instrucciones · Referencia & Debug",
+    purpose: "Diagnosticar errores comunes de OAuth 2.0 como redirect_uri_mismatch, invalid_grant, 401 y 403.",
+    steps: [
+      "Pega la redirect_uri de /authorize y la de /token para detectar exactamente en qué carácter difieren.",
+      "Valida tu cadena de scope para asegurar que está separada por espacios simples (sin ':' con espacios ni comas).",
+      "Busca cualquier código de error en el diccionario inferior para ver su causa y solución.",
+    ],
+    whenToUse: "Úsala cada vez que el servidor responda 400, 401 o 403 y necesites encontrar la causa exacta.",
+  },
+};
+
+function openToolInstructionsModal(toolId) {
+  const info = TOOL_INSTRUCTIONS[toolId];
+  if (!info) return;
+  openOAuthModal(
+    info.title,
+    `
+      <div class="modal-meta" style="margin-top:0"><strong>¿Para qué sirve?</strong><br>${escapeHtml(info.purpose)}</div>
+      <h4 class="sub-label">Cómo usarla paso a paso</h4>
+      <ul class="clean-list" style="margin-bottom:0.85rem">${info.steps.map((s) => `<li>${escapeHtml(s)}</li>`).join("")}</ul>
+      <div class="modal-meta" style="margin-bottom:0"><strong>¿Cuándo usarla en los labs?</strong><br>${escapeHtml(info.whenToUse)}</div>
+    `
+  );
+}
+
 /* ---------- Inicialización ---------- */
 /* ---------- Delegación global de eventos + Inicialización ---------- */
 document.addEventListener("click", (e) => {
+  const pill = e.target.closest("#tab-tools .tool-pill[data-tool]");
+  if (pill) {
+    activateToolTab(pill.dataset.tool);
+    return;
+  }
+
+  const shaBtn = e.target.closest("[data-sha-sub]");
+  if (shaBtn) {
+    const targetSub = shaBtn.dataset.shaSub;
+    document.querySelectorAll("[data-sha-sub]").forEach((b) => {
+      const isAct = b === shaBtn;
+      b.classList.toggle("active", isAct);
+      b.setAttribute("aria-selected", isAct ? "true" : "false");
+    });
+    document.querySelectorAll(".sha-subpanel").forEach((p) => {
+      p.classList.toggle("active", p.id === `sha-sub-${targetSub}`);
+    });
+    return;
+  }
+
+  const pkceOsBtn = e.target.closest("[data-pkce-os]");
+  if (pkceOsBtn) {
+    document.querySelectorAll("[data-pkce-os]").forEach((b) => b.classList.toggle("active", b === pkceOsBtn));
+    renderPkceCli(pkceOsBtn.dataset.pkceOs);
+    return;
+  }
+
+  const backendOsBtn = e.target.closest("[data-backend-os]");
+  if (backendOsBtn) {
+    document.querySelectorAll("[data-backend-os]").forEach((b) => b.classList.toggle("active", b === backendOsBtn));
+    appState.backendOs = backendOsBtn.dataset.backendOs;
+    const out = document.getElementById("backend-start-out");
+    if (out) out.textContent = getBackendStartScript(appState.backendOs === "win" ? "ps1" : "sh");
+    return;
+  }
+
+  const centerOsBtn = e.target.closest("[data-center-os]");
+  if (centerOsBtn) {
+    document.querySelectorAll("[data-center-os]").forEach((b) => b.classList.toggle("active", b === centerOsBtn));
+    appState.centerOs = centerOsBtn.dataset.centerOs;
+    renderAutoTestScript(document.getElementById("auto-script-flow")?.value || "pkce", appState.centerOs);
+    return;
+  }
+
+  const copyTargetBtn = e.target.closest(".btn-copy[data-copy-target]");
+  if (copyTargetBtn) {
+    const target = document.getElementById(copyTargetBtn.dataset.copyTarget);
+    if (target) copyText(target.value !== undefined ? target.value : target.textContent, copyTargetBtn);
+    return;
+  }
+
   const actionEl = e.target.closest("[data-action]");
   if (!actionEl) return;
   const action = actionEl.dataset.action;
@@ -2912,6 +3024,9 @@ document.addEventListener("click", (e) => {
 
   if (action === "open-lab" && labId) return openLab(labId);
   if (action === "open-instructions" && labId) return openMissionModal(labId);
+  if (action === "open-tool-instructions" && actionEl.dataset.toolId) {
+    return openToolInstructionsModal(actionEl.dataset.toolId);
+  }
   if (action === "open-guide" && labId) return openGuideDrawer(labId);
   if (action === "open-builder" && labId) {
     return openLabStepInBuilder(labId, actionEl.dataset.builderEp || "");
@@ -2940,26 +3055,10 @@ document.addEventListener("DOMContentLoaded", () => {
     applyTheme(cur === "light" ? "dark" : "light");
   });
 
-  document.querySelectorAll(".tools-nav").forEach((nav) => {
-    nav.addEventListener("click", (e) => {
-      const pill = e.target.closest(".tool-pill[data-tool]");
-      if (!pill) return;
-      activateToolTab(pill.dataset.tool);
-    });
-  });
-
   document.getElementById("btn-open-student")?.addEventListener("click", openStudentModal);
   document.getElementById("modal-close")?.addEventListener("click", closeOAuthModal);
   document.getElementById("oauth-modal")?.addEventListener("click", (e) => {
     if (e.target.id === "oauth-modal") closeOAuthModal();
-  });
-
-  document.querySelectorAll(".btn-copy[data-copy-target]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const target = document.getElementById(btn.dataset.copyTarget);
-      if (!target) return;
-      copyText(target.value !== undefined ? target.value : target.textContent, btn);
-    });
   });
 
   document.getElementById("btn-gen-pkce")?.addEventListener("click", async () => {
@@ -2969,6 +3068,31 @@ document.addEventListener("DOMContentLoaded", () => {
     const cEl = document.getElementById("tool-pkce-challenge");
     if (vEl) vEl.value = v;
     if (cEl) cEl.value = c;
+  });
+
+  document.getElementById("btn-val-pkce")?.addEventListener("click", async () => {
+    const v = (document.getElementById("pkce-val-verifier")?.value || "").trim();
+    const c = (document.getElementById("pkce-val-challenge")?.value || "").trim();
+    const badge = document.getElementById("pkce-val-status");
+    if (!badge) return;
+    if (!v || !c) {
+      badge.className = "badge badge-amber";
+      badge.textContent = "Ingresa code_verifier y code_challenge";
+      return;
+    }
+    if (v.length < 43 || v.length > 128 || !/^[A-Za-z0-9\-._~]+$/.test(v)) {
+      badge.className = "badge badge-red";
+      badge.textContent = "Error: code_verifier debe tener 43–128 chars URI-seguros";
+      return;
+    }
+    const expected = await computeS256Challenge(v);
+    if (expected === c) {
+      badge.className = "badge badge-green";
+      badge.textContent = "✓ Válido (S256 coincide)";
+    } else {
+      badge.className = "badge badge-red";
+      badge.textContent = "✗ invalid_pkce (no coincide con S256)";
+    }
   });
 
   document.getElementById("tool-sha-email")?.addEventListener("input", updateShaTool);
@@ -2999,13 +3123,6 @@ document.addEventListener("DOMContentLoaded", () => {
     updateJwtTool();
   });
 
-  document.querySelectorAll("[data-pkce-os]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      document.querySelectorAll("[data-pkce-os]").forEach((b) => b.classList.remove("active"));
-      btn.classList.add("active");
-      renderPkceCli(btn.dataset.pkceOs);
-    });
-  });
   renderPkceCli("linux");
 
   document.getElementById("btn-dl-pkce-sh")?.addEventListener("click", (e) => {
@@ -3032,32 +3149,15 @@ document.addEventListener("DOMContentLoaded", () => {
     parseCallbackUrl();
   });
 
-  let backendOs = "linux";
-  document.querySelectorAll("[data-backend-os]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      document.querySelectorAll("[data-backend-os]").forEach((b) => b.classList.remove("active"));
-      btn.classList.add("active");
-      backendOs = btn.dataset.backendOs;
-      const out = document.getElementById("backend-start-out");
-      if (out) out.textContent = getBackendStartScript(backendOs === "win" ? "ps1" : "sh");
-    });
-  });
+  appState.backendOs = "linux";
   const startOut = document.getElementById("backend-start-out");
   if (startOut) startOut.textContent = getBackendStartScript("sh");
   document.getElementById("btn-dl-start-script")?.addEventListener("click", (e) => {
-    const ext = backendOs === "win" ? "ps1" : "sh";
+    const ext = appState.backendOs === "win" ? "ps1" : "sh";
     downloadScriptFile(`start_local.${ext}`, getBackendStartScript(ext), e.currentTarget, ext === "ps1");
   });
 
   appState.centerOs = "sh";
-  document.querySelectorAll("[data-center-os]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      document.querySelectorAll("[data-center-os]").forEach((b) => b.classList.remove("active"));
-      btn.classList.add("active");
-      appState.centerOs = btn.dataset.centerOs;
-      renderAutoTestScript(document.getElementById("auto-script-flow")?.value || "pkce", appState.centerOs);
-    });
-  });
   document.getElementById("auto-script-flow")?.addEventListener("change", (e) => {
     renderAutoTestScript(e.target.value, appState.centerOs);
   });
@@ -3635,33 +3735,24 @@ function ensureHttpBuilderMounted() {
 }
 
 function activateToolTab(toolName) {
-  document.getElementById("btn-dl-postman-col")?.addEventListener("click", () => {
-    downloadJsonFile("oauth_lab.postman_collection.json", buildPostmanCollection());
-  });
-  document.getElementById("btn-dl-postman-env")?.addEventListener("click", () => {
-    downloadJsonFile("oauth_lab.postman_environment.json", buildPostmanEnvironment());
-  });
-
-  document.getElementById("guide-drawer-close")?.addEventListener("click", closeGuideDrawer);
-  document.getElementById("guide-drawer-backdrop")?.addEventListener("click", (e) => {
-    if (e.target.id === "guide-drawer-backdrop") closeGuideDrawer();
-  });
-  document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") {
-      closeGuideDrawer();
-      closeOAuthModal();
-    }
-  });
-
-  ensureHttpBuilderMounted();
-  document.querySelectorAll("#tab-tools .tool-pill").forEach((p) => {
-    p.classList.toggle("active", p.dataset.tool === toolName);
-  });
-  document.querySelectorAll("#tab-tools .tool-panel").forEach((p) => {
-    p.classList.toggle("active", p.id === `tool-panel-${toolName}`);
-  });
-  appState.activeTool = toolName;
-  if (toolName === "builder") renderHttpBuilder();
+  try {
+    ensureHttpBuilderMounted();
+    const targetName = toolName || "pkce";
+    document.querySelectorAll("#tab-tools .tool-pill[data-tool]").forEach((p) => {
+      const isAct = p.dataset.tool === targetName;
+      p.classList.toggle("active", isAct);
+      p.setAttribute("aria-selected", isAct ? "true" : "false");
+    });
+    document.querySelectorAll("#tab-tools .tool-panel").forEach((p) => {
+      const isAct = p.id === `tool-panel-${targetName}`;
+      p.classList.toggle("active", isAct);
+      p.hidden = !isAct;
+    });
+    appState.activeTool = targetName;
+    if (targetName === "builder") renderHttpBuilder();
+  } catch (err) {
+    console.error("activateToolTab error:", err);
+  }
 }
 
 window.openLabStepInBuilder = function (labId, ep) {
@@ -4002,8 +4093,12 @@ function renderHttpBuilder() {
     <div class="card-head" style="margin-bottom:0.75rem">
       <div>
         <h2>Constructor HTTP (Postman / cURL)</h2>
-        <p class="muted">Arma manualmente o carga una plantilla para copiar en Postman, cURL o Python.</p>
+        <p class="muted">Arma manualmente o carga una plantilla para copiar en Postman, cURL, PowerShell o Python.</p>
       </div>
+      <button class="btn btn-secondary btn-sm btn-tool-info" type="button" data-action="open-tool-instructions" data-tool-id="builder">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+        <span>Instrucciones</span>
+      </button>
     </div>
 
     <div class="builder-top-bar">
