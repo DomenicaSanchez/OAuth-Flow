@@ -854,16 +854,26 @@ function switchMainView(view, options = {}) {
     a.classList.toggle("active", isAct);
     a.setAttribute("aria-current", isAct ? "page" : "false");
   });
-  [labsSec, toolsSec, guidesSec, epSec].forEach((s) => s && s.classList.remove("active"));
+  [labsSec, toolsSec, guidesSec, epSec].forEach((s) => {
+    if (!s) return;
+    s.classList.remove("active");
+    s.hidden = true;
+  });
 
   if (view === "guides") {
-    guidesSec?.classList.add("active");
+    if (guidesSec) {
+      guidesSec.classList.add("active");
+      guidesSec.hidden = false;
+    }
     renderGuidesPage();
     return;
   }
 
   if (view === "tools") {
-    toolsSec?.classList.add("active");
+    if (toolsSec) {
+      toolsSec.classList.add("active");
+      toolsSec.hidden = false;
+    }
     const targetTab = normalizeToolTabId(options.tab || appState.activeTool || "pkce");
     renderTools(targetTab);
     if (options.flow || options.ep) {
@@ -872,7 +882,10 @@ function switchMainView(view, options = {}) {
     return;
   }
 
-  labsSec?.classList.add("active");
+  if (labsSec) {
+    labsSec.classList.add("active");
+    labsSec.hidden = false;
+  }
   if (appState.labViewMode === "detail") {
     document.getElementById("labs-grid-view")?.classList.add("hidden");
     document.getElementById("lab-detail-view")?.classList.remove("hidden");
@@ -2317,10 +2330,7 @@ function renderLabDetail() {
         <span class="badge ${def.badge.cls}">${escapeHtml(def.badge.text)}</span>
       </div>
       <div class="lab-header-actions">
-        <button class="btn btn-secondary btn-sm btn-icon-text" type="button" data-action="open-instructions" data-lab-id="${labId}">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>
-          Instrucciones
-        </button>
+        <button class="btn btn-secondary btn-sm btn-instructions" type="button" data-action="open-instructions" data-instructions-key="${labId}">Instrucciones</button>
         <button class="btn btn-secondary btn-sm btn-icon-text" type="button" data-action="open-guide" data-lab-id="${labId}">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
           Guía
@@ -3097,18 +3107,79 @@ const TOOL_INSTRUCTIONS = {
   },
 };
 
-function openToolInstructionsModal(toolId) {
-  const info = TOOL_INSTRUCTIONS[toolId];
-  if (!info) return;
-  openOAuthModal(
-    info.title,
-    `
+function ensureInstructionsModal() {
+  let modal = document.getElementById("instructions-modal");
+  if (modal) return modal;
+  modal = document.createElement("div");
+  modal.id = "instructions-modal";
+  modal.className = "instructions-modal-backdrop";
+  modal.setAttribute("role", "dialog");
+  modal.setAttribute("aria-modal", "true");
+  modal.hidden = true;
+  modal.innerHTML = `
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3 id="instructions-modal-title">Instrucciones</h3>
+        <button id="instructions-modal-close" class="btn btn-secondary btn-sm" type="button" data-action="close-instructions" aria-label="Cerrar instrucciones">✕</button>
+      </div>
+      <div id="instructions-modal-body"></div>
+      <div class="inline-row" style="margin-top:1rem;margin-bottom:0;justify-content:flex-end">
+        <button class="btn btn-primary btn-sm" type="button" data-action="close-instructions">Cerrar</button>
+      </div>
+    </div>
+  `;
+  document.body.appendChild(modal);
+  return modal;
+}
+
+function closeInstructionsModal() {
+  const modal = document.getElementById("instructions-modal");
+  if (!modal) return;
+  modal.classList.remove("is-open");
+  modal.hidden = true;
+}
+
+function openInstructionsModal(key) {
+  const modal = ensureInstructionsModal();
+  const titleEl = document.getElementById("instructions-modal-title");
+  const bodyEl = document.getElementById("instructions-modal-body");
+  if (!modal || !titleEl || !bodyEl) return;
+
+  const normalizedKey = normalizeToolTabId(key);
+  if (TOOL_INSTRUCTIONS[normalizedKey]) {
+    const info = TOOL_INSTRUCTIONS[normalizedKey];
+    titleEl.textContent = info.title;
+    bodyEl.innerHTML = `
       <div class="modal-meta" style="margin-top:0"><strong>¿Para qué sirve?</strong><br>${escapeHtml(info.purpose)}</div>
       <h4 class="sub-label">Cómo usarla paso a paso</h4>
       <ul class="clean-list" style="margin-bottom:0.85rem">${info.steps.map((s) => `<li>${escapeHtml(s)}</li>`).join("")}</ul>
       <div class="modal-meta" style="margin-bottom:0"><strong>¿Cuándo usarla en los labs?</strong><br>${escapeHtml(info.whenToUse)}</div>
-    `
-  );
+    `;
+  } else if (LAB_MISSIONS[key] && LAB_DEFS[key]) {
+    const m = LAB_MISSIONS[key];
+    const def = LAB_DEFS[key];
+    const st = appState.labs[key] || {};
+    titleEl.textContent = `Instrucciones · ${def.title}`;
+    bodyEl.innerHTML = `
+      <div class="modal-meta" style="margin-top:0"><strong>Objetivo:</strong><br>${escapeHtml(m.goal)}</div>
+      <div class="modal-meta"><strong>Antes de empezar:</strong><br>${escapeHtml(m.prereqs)}</div>
+      <h4 class="sub-label">Pasos del reto</h4>
+      <ul class="mission-checklist" style="margin-bottom:0.85rem">${m.checklist
+        .map((item) => `<li class="${st[item.key] ? "is-done" : ""}"><span>${st[item.key] ? "✓" : "○"}</span><span>${escapeHtml(item.label)}</span></li>`)
+        .join("")}</ul>
+      <div class="modal-meta" style="margin-bottom:0"><strong>Condición de éxito:</strong> ${escapeHtml(m.success)}</div>
+    `;
+  } else {
+    titleEl.textContent = "Instrucciones";
+    bodyEl.innerHTML = `<p class="muted">No se encontraron instrucciones para <code>${escapeHtml(key)}</code>.</p>`;
+  }
+
+  modal.hidden = false;
+  modal.classList.add("is-open");
+}
+
+function openToolInstructionsModal(toolId) {
+  openInstructionsModal(toolId);
 }
 
 function validateStateComparison() {
@@ -3123,10 +3194,10 @@ function validateStateComparison() {
   }
   if (sent === recv) {
     badge.className = "badge badge-green";
-    badge.textContent = "✓ Válido (coinciden)";
+    badge.textContent = "✓ state válido (sin indicio de CSRF)";
   } else {
     badge.className = "badge badge-red";
-    badge.textContent = "✗ Posible ataque CSRF (no coinciden)";
+    badge.textContent = "✗ No coincide — posible ataque CSRF";
   }
 }
 
@@ -3137,40 +3208,49 @@ function cleanBaseUrl(url) {
 }
 
 /* ---------- Inicialización ---------- */
-/* ---------- Delegación global de eventos + Inicialización ---------- */
-document.addEventListener("click", (e) => {
-  const navViewEl = e.target.closest(".nav-tab[data-view], [data-view]:not(.tool-pill)");
-  if (navViewEl) {
-    const view = navViewEl.dataset.view;
-    const { path } = parseCurrentRoute();
-    if (!isEndpointSubpage(path) && document.getElementById("tab-labs") && document.getElementById("tab-tools") && document.getElementById("tab-guides")) {
-      e.preventDefault();
-      switchMainView(view);
-      try {
-        const nextUrl = view === "labs" ? BASE_PATH : `${BASE_PATH}?view=${encodeURIComponent(view)}`;
-        window.history.replaceState(null, "", nextUrl);
-      } catch {
-        // ignore history errors
-      }
+/* ---------- Inicialización y Delegación Global ---------- */
+function setupGlobalDelegatedEvents() {
+  if (window.__oauthDelegatedInit) return;
+  window.__oauthDelegatedInit = true;
+
+  document.addEventListener("click", (e) => {
+    if (e.target.id === "instructions-modal") {
+      closeInstructionsModal();
+      return;
     }
-    return;
-  }
 
-  const openToolEl = e.target.closest("[data-open-tool]");
-  if (openToolEl) {
-    e.preventDefault();
-    navigateToTools(openToolEl.dataset.openTool, {
-      flow: openToolEl.dataset.flow || null,
-      ep: openToolEl.dataset.ep || null,
-    });
-    return;
-  }
+    const navViewEl = e.target.closest("[data-view]");
+    if (navViewEl) {
+      const view = navViewEl.dataset.view;
+      const { path } = parseCurrentRoute();
+      if (!isEndpointSubpage(path) && document.getElementById("tab-labs") && document.getElementById("tab-tools") && document.getElementById("tab-guides")) {
+        e.preventDefault();
+        switchMainView(view);
+        try {
+          const nextUrl = view === "labs" ? BASE_PATH : `${BASE_PATH}?view=${encodeURIComponent(view)}`;
+          window.history.replaceState(null, "", nextUrl);
+        } catch {
+          // ignore history errors
+        }
+      }
+      return;
+    }
 
-  const pill = e.target.closest("#tab-tools .tool-pill[data-tool]");
-  if (pill) {
-    activateToolTab(pill.dataset.tool);
-    return;
-  }
+    const openToolEl = e.target.closest("[data-open-tool]");
+    if (openToolEl) {
+      e.preventDefault();
+      navigateToTools(openToolEl.dataset.openTool, {
+        flow: openToolEl.dataset.flow || null,
+        ep: openToolEl.dataset.ep || null,
+      });
+      return;
+    }
+
+    const pill = e.target.closest("#tab-tools .tool-pill[data-tool]");
+    if (pill) {
+      activateToolTab(pill.dataset.tool);
+      return;
+    }
 
   const shaBtn = e.target.closest("[data-sha-sub]");
   if (shaBtn) {
@@ -3217,55 +3297,71 @@ document.addEventListener("click", (e) => {
     return;
   }
 
-  const genPkceBtn = e.target.closest("#btn-gen-pkce");
+  const genPkceBtn = e.target.closest('[data-action="gen-pkce"], #btn-gen-pkce');
   if (genPkceBtn) {
     (async () => {
-      const v = generateCodeVerifier(document.getElementById("tool-pkce-len")?.value);
-      const c = await computeS256Challenge(v);
-      const vEl = document.getElementById("tool-pkce-verifier");
-      const cEl = document.getElementById("tool-pkce-challenge");
-      if (vEl) vEl.value = v;
-      if (cEl) cEl.value = c;
+      try {
+        const rawLen = Number(document.getElementById("tool-pkce-len")?.value) || 64;
+        const len = Math.max(43, Math.min(128, rawLen));
+        const lenEl = document.getElementById("tool-pkce-len");
+        if (lenEl) lenEl.value = String(len);
+        const v = generateCodeVerifier(len);
+        const c = await computeS256Challenge(v);
+        const vEl = document.getElementById("tool-pkce-verifier");
+        const cEl = document.getElementById("tool-pkce-challenge");
+        if (vEl) vEl.value = v;
+        if (cEl) cEl.value = c;
+      } catch (err) {
+        console.error("Error generando par PKCE:", err);
+      }
     })();
     return;
   }
 
-  const valPkceBtn = e.target.closest("#btn-val-pkce");
+  const valPkceBtn = e.target.closest('[data-action="val-pkce"], #btn-val-pkce');
   if (valPkceBtn) {
     (async () => {
-      const v = (document.getElementById("pkce-val-verifier")?.value || "").trim();
-      const c = (document.getElementById("pkce-val-challenge")?.value || "").trim();
-      const badge = document.getElementById("pkce-val-status");
-      if (!badge) return;
-      if (!v || !c) {
-        badge.className = "badge badge-amber";
-        badge.textContent = "Ingresa code_verifier y code_challenge";
-        return;
-      }
-      if (v.length < 43 || v.length > 128 || !/^[A-Za-z0-9\-._~]+$/.test(v)) {
-        badge.className = "badge badge-red";
-        badge.textContent = "✗ No coincide (longitud inválida: 43–128 chars URI-seguros)";
-        return;
-      }
-      const expected = await computeS256Challenge(v);
-      if (expected === c) {
-        badge.className = "badge badge-green";
-        badge.textContent = "✓ Coincide (S256 válido)";
-      } else {
-        badge.className = "badge badge-red";
-        badge.textContent = "✗ No coincide (invalid_pkce)";
+      try {
+        const v = (document.getElementById("pkce-val-verifier")?.value || "").trim();
+        const c = (document.getElementById("pkce-val-challenge")?.value || "").trim();
+        const badge = document.getElementById("pkce-val-status");
+        if (!badge) return;
+        if (!v || !c) {
+          badge.className = "badge badge-amber";
+          badge.textContent = "Pega ambos valores (code_verifier y code_challenge)";
+          return;
+        }
+        if (v.length < 43 || v.length > 128 || !/^[A-Za-z0-9\-._~]+$/.test(v)) {
+          badge.className = "badge badge-red";
+          badge.textContent = `✗ Error de longitud (${v.length} chars; debe ser 43–128 URI-seguros)`;
+          return;
+        }
+        const expected = await computeS256Challenge(v);
+        if (expected === c) {
+          badge.className = "badge badge-green";
+          badge.textContent = "✓ Coincide (PKCE válido)";
+        } else {
+          badge.className = "badge badge-red";
+          badge.textContent = `✗ No coincide (calculado S256: ${expected})`;
+        }
+      } catch (err) {
+        console.error("Error validando PKCE:", err);
       }
     })();
     return;
   }
 
-  const genStateBtn = e.target.closest("#btn-gen-state");
+  const genStateBtn = e.target.closest('[data-action="gen-state"], #btn-gen-state');
   if (genStateBtn) {
-    const arr = new Uint8Array(18);
-    crypto.getRandomValues(arr);
-    const s = base64UrlEncode(arr);
-    const genEl = document.getElementById("tool-state-gen");
-    if (genEl) genEl.value = s;
+    try {
+      const arr = new Uint8Array(18);
+      crypto.getRandomValues(arr);
+      const s = base64UrlEncode(arr);
+      const genEl = document.getElementById("tool-state-gen");
+      if (genEl) genEl.value = s;
+    } catch (err) {
+      console.error("Error generando state:", err);
+    }
     return;
   }
 
@@ -3345,9 +3441,13 @@ document.addEventListener("click", (e) => {
   const guideId = actionEl.dataset.guideId;
 
   if (action === "open-lab" && labId) return openLab(labId);
-  if (action === "open-instructions" && labId) return openMissionModal(labId);
+  if (action === "open-instructions") {
+    const key = actionEl.dataset.instructionsKey || labId || actionEl.dataset.toolId;
+    if (key) return openInstructionsModal(key);
+  }
+  if (action === "close-instructions") return closeInstructionsModal();
   if (action === "open-tool-instructions" && actionEl.dataset.toolId) {
-    return openToolInstructionsModal(actionEl.dataset.toolId);
+    return openInstructionsModal(actionEl.dataset.toolId);
   }
   if (action === "open-guide" && labId) return openGuideDrawer(labId);
   if (action === "open-builder" && labId) {
@@ -3366,7 +3466,8 @@ document.addEventListener("click", (e) => {
     const item = DL_STORE[actionEl.dataset.dlId];
     if (item) downloadScriptFile(item.filename, item.content, actionEl, item.crlf);
   }
-});
+  });
+}
 
 document.addEventListener("input", (e) => {
   const id = e.target?.id;
@@ -3387,6 +3488,7 @@ document.addEventListener("input", (e) => {
 document.addEventListener("DOMContentLoaded", () => {
   initTheme();
   loadLabState();
+  setupGlobalDelegatedEvents();
 
   document.getElementById("btn-theme-toggle")?.addEventListener("click", () => {
     const cur = document.documentElement.getAttribute("data-theme");
@@ -3424,6 +3526,7 @@ document.addEventListener("DOMContentLoaded", () => {
     if (e.key === "Escape") {
       closeGuideDrawer();
       closeOAuthModal();
+      closeInstructionsModal();
     }
   });
 
@@ -4063,10 +4166,7 @@ function renderHttpBuilder() {
         <h2>Constructor HTTP (Postman / cURL)</h2>
         <p class="muted">Arma manualmente o carga una plantilla para copiar en Postman, cURL, PowerShell o Python.</p>
       </div>
-      <button class="btn btn-secondary btn-sm btn-tool-info" type="button" data-action="open-tool-instructions" data-tool-id="builder">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
-        <span>Instrucciones</span>
-      </button>
+      <button class="btn btn-secondary btn-sm btn-instructions" type="button" data-action="open-instructions" data-instructions-key="builder">Instrucciones</button>
     </div>
 
     <div class="builder-top-bar">

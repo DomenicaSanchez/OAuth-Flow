@@ -69,7 +69,7 @@
             <p>Cliente público con <code>code_challenge</code>, <code>code_verifier</code> y <code>POST /refresh</code>.</p>
             <div class="lab-card-actions">
               <button class="btn btn-primary btn-sm" data-action="open-lab" data-lab-id="lab2" type="button">Abrir Lab</button>
-              <button class="btn btn-secondary btn-sm btn-icon-text" data-action="open-instructions" data-lab-id="lab2" type="button">Instrucciones</button>
+              <button class="btn btn-secondary btn-sm btn-instructions" data-action="open-instructions" data-instructions-key="lab2" type="button">Instrucciones</button>
               <button class="btn btn-secondary btn-sm btn-icon-text" data-action="open-guide" data-lab-id="lab2" type="button">Guía</button>
             </div>
           </article>
@@ -83,7 +83,7 @@
             <p>Flujo tradicional con <code>client_secret</code> en back-channel y <code>refresh_token</code>.</p>
             <div class="lab-card-actions">
               <button class="btn btn-primary btn-sm" data-action="open-lab" data-lab-id="lab1" type="button">Abrir Lab</button>
-              <button class="btn btn-secondary btn-sm btn-icon-text" data-action="open-instructions" data-lab-id="lab1" type="button">Instrucciones</button>
+              <button class="btn btn-secondary btn-sm btn-instructions" data-action="open-instructions" data-instructions-key="lab1" type="button">Instrucciones</button>
               <button class="btn btn-secondary btn-sm btn-icon-text" data-action="open-guide" data-lab-id="lab1" type="button">Guía</button>
             </div>
           </article>
@@ -97,7 +97,7 @@
             <p>Comunicación máquina a máquina sin usuario ni <code>refresh_token</code>.</p>
             <div class="lab-card-actions">
               <button class="btn btn-primary btn-sm" data-action="open-lab" data-lab-id="lab3" type="button">Abrir Lab</button>
-              <button class="btn btn-secondary btn-sm btn-icon-text" data-action="open-instructions" data-lab-id="lab3" type="button">Instrucciones</button>
+              <button class="btn btn-secondary btn-sm btn-instructions" data-action="open-instructions" data-instructions-key="lab3" type="button">Instrucciones</button>
               <button class="btn btn-secondary btn-sm btn-icon-text" data-action="open-guide" data-lab-id="lab3" type="button">Guía</button>
             </div>
           </article>
@@ -111,7 +111,7 @@
             <p>Dispositivos sin navegador: <code>user_code</code> en <code>/device</code> y polling.</p>
             <div class="lab-card-actions">
               <button class="btn btn-primary btn-sm" data-action="open-lab" data-lab-id="lab6" type="button">Abrir Lab</button>
-              <button class="btn btn-secondary btn-sm btn-icon-text" data-action="open-instructions" data-lab-id="lab6" type="button">Instrucciones</button>
+              <button class="btn btn-secondary btn-sm btn-instructions" data-action="open-instructions" data-instructions-key="lab6" type="button">Instrucciones</button>
               <button class="btn btn-secondary btn-sm btn-icon-text" data-action="open-guide" data-lab-id="lab6" type="button">Guía</button>
             </div>
           </article>
@@ -125,7 +125,7 @@
             <p>Devuelve <code>access_token</code> en el fragmento <code>#</code> de la URL.</p>
             <div class="lab-card-actions">
               <button class="btn btn-danger btn-sm" data-action="open-lab" data-lab-id="lab4" type="button">Abrir Lab</button>
-              <button class="btn btn-secondary btn-sm btn-icon-text" data-action="open-instructions" data-lab-id="lab4" type="button">Instrucciones</button>
+              <button class="btn btn-secondary btn-sm btn-instructions" data-action="open-instructions" data-instructions-key="lab4" type="button">Instrucciones</button>
               <button class="btn btn-secondary btn-sm btn-icon-text" data-action="open-guide" data-lab-id="lab4" type="button">Guía</button>
             </div>
           </article>
@@ -139,7 +139,7 @@
             <p>El cliente recibe usuario y contraseña directamente en <code>/token</code>.</p>
             <div class="lab-card-actions">
               <button class="btn btn-danger btn-sm" data-action="open-lab" data-lab-id="lab5" type="button">Abrir Lab</button>
-              <button class="btn btn-secondary btn-sm btn-icon-text" data-action="open-instructions" data-lab-id="lab5" type="button">Instrucciones</button>
+              <button class="btn btn-secondary btn-sm btn-instructions" data-action="open-instructions" data-instructions-key="lab5" type="button">Instrucciones</button>
               <button class="btn btn-secondary btn-sm btn-icon-text" data-action="open-guide" data-lab-id="lab5" type="button">Guía</button>
             </div>
           </article>
@@ -192,10 +192,7 @@
             <h2>PKCE &amp; State</h2>
             <p class="muted">Genera y valida pares PKCE (<code>S256</code>) y compara el parámetro <code>state</code> anti-CSRF.</p>
           </div>
-          <button class="btn btn-secondary btn-sm btn-tool-info" type="button" data-action="open-tool-instructions" data-tool-id="pkce">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
-            <span>Instrucciones</span>
-          </button>
+          <button class="btn btn-secondary btn-sm btn-instructions" type="button" data-action="open-instructions" data-instructions-key="pkce">Instrucciones</button>
         </div>
 
         <div class="tool-two-col">
@@ -204,7 +201,7 @@
             <div class="inline-row">
               <label for="tool-pkce-len">Longitud</label>
               <input id="tool-pkce-len" type="number" min="43" max="128" value="64" class="input-sm" />
-              <button id="btn-gen-pkce" class="btn btn-primary btn-sm" type="button">Generar Par PKCE</button>
+              <button id="btn-gen-pkce" class="btn btn-primary btn-sm" type="button" data-action="gen-pkce">Generar Par PKCE</button>
             </div>
             <div class="field-group">
               <div class="field-head">
@@ -233,7 +230,7 @@
               <input id="pkce-val-challenge" type="text" placeholder="Pega el code_challenge S256" />
             </div>
             <div class="inline-row" style="margin-top:0.65rem;margin-bottom:0">
-              <button id="btn-val-pkce" class="btn btn-primary btn-sm" type="button">Validar PKCE</button>
+              <button id="btn-val-pkce" class="btn btn-primary btn-sm" type="button" data-action="val-pkce">Validar PKCE</button>
               <span id="pkce-val-status" class="badge">Esperando validación</span>
             </div>
 
@@ -241,7 +238,7 @@
 
             <div class="card-head" style="margin-bottom:0.55rem">
               <h3 class="tool-sec-title" style="margin:0">3. Comparador de <code>state</code> (CSRF)</h3>
-              <button id="btn-gen-state" class="btn btn-secondary btn-sm" type="button">Generar state</button>
+              <button id="btn-gen-state" class="btn btn-secondary btn-sm" type="button" data-action="gen-state">Generar state</button>
             </div>
             <div class="field-group" style="margin-top:0">
               <div class="field-head">
@@ -299,10 +296,7 @@
             <h2>JWT &amp; Expiración</h2>
             <p class="muted">Inspecciona Header, Payload, vigencia en vivo y compara dos tokens tras <code>/refresh</code>.</p>
           </div>
-          <button class="btn btn-secondary btn-sm btn-tool-info" type="button" data-action="open-tool-instructions" data-tool-id="jwt">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
-            <span>Instrucciones</span>
-          </button>
+          <button class="btn btn-secondary btn-sm btn-instructions" type="button" data-action="open-instructions" data-instructions-key="jwt">Instrucciones</button>
         </div>
 
         <div class="inline-row" style="margin-bottom:0.85rem">
@@ -368,10 +362,7 @@
             <h2>SHA-256 &amp; Codificadores</h2>
             <p class="muted">Calcula contraseñas SHA-256, codifica Base64URL/URL, arma Basic Auth y parsea URLs de callback.</p>
           </div>
-          <button class="btn btn-secondary btn-sm btn-tool-info" type="button" data-action="open-tool-instructions" data-tool-id="sha">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
-            <span>Instrucciones</span>
-          </button>
+          <button class="btn btn-secondary btn-sm btn-instructions" type="button" data-action="open-instructions" data-instructions-key="sha">Instrucciones</button>
         </div>
 
         <div class="builder-tabs" role="tablist" style="margin-bottom:1rem">
@@ -533,10 +524,7 @@
             <h2>Postman &amp; Scripts</h2>
             <p class="muted">Descarga la colección Postman y scripts multiplataforma para Linux, Windows y Python.</p>
           </div>
-          <button class="btn btn-secondary btn-sm btn-tool-info" type="button" data-action="open-tool-instructions" data-tool-id="postman">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
-            <span>Instrucciones</span>
-          </button>
+          <button class="btn btn-secondary btn-sm btn-instructions" type="button" data-action="open-instructions" data-instructions-key="postman">Instrucciones</button>
         </div>
 
         <div class="tool-two-col">
@@ -628,10 +616,7 @@
             <h2>Referencia &amp; Debug</h2>
             <p class="muted">Detecta diferencias exactas en <code>redirect_uri</code>, valida <code>scope</code> y filtra errores OAuth 2.0.</p>
           </div>
-          <button class="btn btn-secondary btn-sm btn-tool-info" type="button" data-action="open-tool-instructions" data-tool-id="ref">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
-            <span>Instrucciones</span>
-          </button>
+          <button class="btn btn-secondary btn-sm btn-instructions" type="button" data-action="open-instructions" data-instructions-key="ref">Instrucciones</button>
         </div>
 
         <div class="tool-two-col">
@@ -729,6 +714,21 @@
         <button id="modal-close" class="btn btn-secondary btn-sm" type="button">Cerrar</button>
       </div>
       <div id="modal-body"></div>
+    </div>
+  </div>
+
+
+  <!-- Modal unificado de Instrucciones (Labs y Herramientas) -->
+  <div id="instructions-modal" class="instructions-modal-backdrop" role="dialog" aria-modal="true" hidden>
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3 id="instructions-modal-title">Instrucciones</h3>
+        <button id="instructions-modal-close" class="btn btn-secondary btn-sm" type="button" data-action="close-instructions" aria-label="Cerrar instrucciones">✕</button>
+      </div>
+      <div id="instructions-modal-body"></div>
+      <div class="inline-row" style="margin-top:1rem;margin-bottom:0;justify-content:flex-end">
+        <button class="btn btn-primary btn-sm" type="button" data-action="close-instructions">Cerrar</button>
+      </div>
     </div>
   </div>
 

@@ -1407,3 +1407,27 @@ input:focus, textarea:focus, select:focus {
     grid-template-columns: 1fr;
   }
 }
+
+/* ---------- Modal unificado de Instrucciones ---------- */
+.instructions-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  background: rgba(2, 6, 23, 0.74);
+  backdrop-filter: blur(4px);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  pointer-events: none;
+}
+.instructions-modal-backdrop.is-open {
+  display: flex;
+  z-index: 9999;
+  pointer-events: auto;
+}
+.instructions-modal-backdrop .modal-card {
+  max-width: 560px;
+  max-height: 88vh;
+  overflow-y: auto;
+}
