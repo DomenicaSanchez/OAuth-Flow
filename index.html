@@ -68,9 +68,9 @@
             <h3>Authorization Code + PKCE</h3>
             <p>Cliente público con <code>code_challenge</code>, <code>code_verifier</code> y <code>POST /refresh</code>.</p>
             <div class="lab-card-actions">
-              <button class="btn btn-primary btn-sm open-lab-btn" data-lab="lab2" type="button">Abrir Lab</button>
-              <button class="btn btn-secondary btn-sm btn-icon-text" onclick="openMissionModal('lab2')" type="button">Instrucciones</button>
-              <button class="btn btn-secondary btn-sm btn-icon-text" onclick="openGuideModal('lab2')" type="button">Guía</button>
+              <button class="btn btn-primary btn-sm" data-action="open-lab" data-lab-id="lab2" type="button">Abrir Lab</button>
+              <button class="btn btn-secondary btn-sm btn-icon-text" data-action="open-instructions" data-lab-id="lab2" type="button">Instrucciones</button>
+              <button class="btn btn-secondary btn-sm btn-icon-text" data-action="open-guide" data-lab-id="lab2" type="button">Guía</button>
             </div>
           </article>
 
@@ -82,9 +82,9 @@
             <h3>Authorization Code</h3>
             <p>Flujo tradicional con <code>client_secret</code> en back-channel y <code>refresh_token</code>.</p>
             <div class="lab-card-actions">
-              <button class="btn btn-primary btn-sm open-lab-btn" data-lab="lab1" type="button">Abrir Lab</button>
-              <button class="btn btn-secondary btn-sm btn-icon-text" onclick="openMissionModal('lab1')" type="button">Instrucciones</button>
-              <button class="btn btn-secondary btn-sm btn-icon-text" onclick="openGuideModal('lab1')" type="button">Guía</button>
+              <button class="btn btn-primary btn-sm" data-action="open-lab" data-lab-id="lab1" type="button">Abrir Lab</button>
+              <button class="btn btn-secondary btn-sm btn-icon-text" data-action="open-instructions" data-lab-id="lab1" type="button">Instrucciones</button>
+              <button class="btn btn-secondary btn-sm btn-icon-text" data-action="open-guide" data-lab-id="lab1" type="button">Guía</button>
             </div>
           </article>
 
@@ -96,9 +96,9 @@
             <h3>Client Credentials</h3>
             <p>Comunicación máquina a máquina sin usuario ni <code>refresh_token</code>.</p>
             <div class="lab-card-actions">
-              <button class="btn btn-primary btn-sm open-lab-btn" data-lab="lab3" type="button">Abrir Lab</button>
-              <button class="btn btn-secondary btn-sm btn-icon-text" onclick="openMissionModal('lab3')" type="button">Instrucciones</button>
-              <button class="btn btn-secondary btn-sm btn-icon-text" onclick="openGuideModal('lab3')" type="button">Guía</button>
+              <button class="btn btn-primary btn-sm" data-action="open-lab" data-lab-id="lab3" type="button">Abrir Lab</button>
+              <button class="btn btn-secondary btn-sm btn-icon-text" data-action="open-instructions" data-lab-id="lab3" type="button">Instrucciones</button>
+              <button class="btn btn-secondary btn-sm btn-icon-text" data-action="open-guide" data-lab-id="lab3" type="button">Guía</button>
             </div>
           </article>
 
@@ -110,9 +110,9 @@
             <h3>Device Code</h3>
             <p>Dispositivos sin navegador: <code>user_code</code> en <code>/device</code> y polling.</p>
             <div class="lab-card-actions">
-              <button class="btn btn-primary btn-sm open-lab-btn" data-lab="lab6" type="button">Abrir Lab</button>
-              <button class="btn btn-secondary btn-sm btn-icon-text" onclick="openMissionModal('lab6')" type="button">Instrucciones</button>
-              <button class="btn btn-secondary btn-sm btn-icon-text" onclick="openGuideModal('lab6')" type="button">Guía</button>
+              <button class="btn btn-primary btn-sm" data-action="open-lab" data-lab-id="lab6" type="button">Abrir Lab</button>
+              <button class="btn btn-secondary btn-sm btn-icon-text" data-action="open-instructions" data-lab-id="lab6" type="button">Instrucciones</button>
+              <button class="btn btn-secondary btn-sm btn-icon-text" data-action="open-guide" data-lab-id="lab6" type="button">Guía</button>
             </div>
           </article>
 
@@ -124,9 +124,9 @@
             <h3>Implicit Flow</h3>
             <p>Devuelve <code>access_token</code> en el fragmento <code>#</code> de la URL.</p>
             <div class="lab-card-actions">
-              <button class="btn btn-danger btn-sm open-lab-btn" data-lab="lab4" type="button">Abrir Lab</button>
-              <button class="btn btn-secondary btn-sm btn-icon-text" onclick="openMissionModal('lab4')" type="button">Instrucciones</button>
-              <button class="btn btn-secondary btn-sm btn-icon-text" onclick="openGuideModal('lab4')" type="button">Guía</button>
+              <button class="btn btn-danger btn-sm" data-action="open-lab" data-lab-id="lab4" type="button">Abrir Lab</button>
+              <button class="btn btn-secondary btn-sm btn-icon-text" data-action="open-instructions" data-lab-id="lab4" type="button">Instrucciones</button>
+              <button class="btn btn-secondary btn-sm btn-icon-text" data-action="open-guide" data-lab-id="lab4" type="button">Guía</button>
             </div>
           </article>
 
@@ -138,9 +138,9 @@
             <h3>Resource Owner Password</h3>
             <p>El cliente recibe usuario y contraseña directamente en <code>/token</code>.</p>
             <div class="lab-card-actions">
-              <button class="btn btn-danger btn-sm open-lab-btn" data-lab="lab5" type="button">Abrir Lab</button>
-              <button class="btn btn-secondary btn-sm btn-icon-text" onclick="openMissionModal('lab5')" type="button">Instrucciones</button>
-              <button class="btn btn-secondary btn-sm btn-icon-text" onclick="openGuideModal('lab5')" type="button">Guía</button>
+              <button class="btn btn-danger btn-sm" data-action="open-lab" data-lab-id="lab5" type="button">Abrir Lab</button>
+              <button class="btn btn-secondary btn-sm btn-icon-text" data-action="open-instructions" data-lab-id="lab5" type="button">Instrucciones</button>
+              <button class="btn btn-secondary btn-sm btn-icon-text" data-action="open-guide" data-lab-id="lab5" type="button">Guía</button>
             </div>
           </article>
         </div>

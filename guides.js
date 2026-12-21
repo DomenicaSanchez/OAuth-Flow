@@ -51,7 +51,7 @@
 
     const expandBtn =
       showExpand && guideId
-        ? `<button class="btn-copy" type="button" onclick="openExpandedDiagram('${guideId}')">Ampliar diagrama</button>`
+        ? `<button class="btn-copy" type="button" data-action="expand-diagram" data-guide-id="${guideId}">Ampliar diagrama</button>`
         : "";
 
     return `

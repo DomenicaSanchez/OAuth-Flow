@@ -299,11 +299,20 @@ code {
 .drawer-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 60;
-  background: rgba(2, 6, 23, 0.55);
+  z-index: 1100;
+  background: rgba(2, 6, 23, 0.58);
   backdrop-filter: blur(2px);
   display: flex;
   justify-content: flex-end;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 0.18s ease, visibility 0.18s ease;
+}
+.drawer-backdrop.is-open {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
 }
 .side-drawer {
   width: min(500px, 100vw);
@@ -313,6 +322,11 @@ code {
   box-shadow: var(--shadow);
   display: flex;
   flex-direction: column;
+  transform: translateX(24px);
+  transition: transform 0.2s ease;
+}
+.drawer-backdrop.is-open .side-drawer {
+  transform: translateX(0);
 }
 .side-drawer-head {
   display: flex;
@@ -728,10 +742,19 @@ input:focus, textarea:focus, select:focus {
 
 /* Modal */
 .modal-backdrop {
-  position: fixed; inset: 0; z-index: 50;
+  position: fixed; inset: 0; z-index: 1000;
   background: rgba(2, 6, 23, 0.72);
   backdrop-filter: blur(4px);
   display: flex; align-items: center; justify-content: center; padding: 1rem;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 0.16s ease, visibility 0.16s ease;
+}
+.modal-backdrop.is-open {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
 }
 .modal-card {
   width: 100%; max-width: 460px;

@@ -440,17 +440,34 @@ window.clearStudentFromModal = function () {
   routeApp();
 };
 
+const COPY_STORE = {};
+let copySeq = 0;
+
+function registerCopy(text) {
+  const id = `cp-${++copySeq}`;
+  COPY_STORE[id] = String(text ?? "");
+  return `data-action="copy-store" data-copy-id="${id}"`;
+}
+
 function closeOAuthModal() {
-  document.getElementById("oauth-modal")?.classList.add("hidden");
+  const modal = document.getElementById("oauth-modal");
+  if (!modal) return;
+  modal.classList.remove("is-open");
+  modal.classList.add("hidden");
   document.querySelector("#oauth-modal .modal-card")?.classList.remove("modal-card-wide");
 }
 
 function openOAuthModal(title, htmlContent, wide = false) {
-  document.getElementById("modal-title").textContent = title;
-  document.getElementById("modal-body").innerHTML = htmlContent;
+  const modal = document.getElementById("oauth-modal");
+  const titleEl = document.getElementById("modal-title");
+  const bodyEl = document.getElementById("modal-body");
+  if (!modal || !titleEl || !bodyEl) return;
+  titleEl.textContent = title;
+  bodyEl.innerHTML = htmlContent;
   const card = document.querySelector("#oauth-modal .modal-card");
   if (card) card.classList.toggle("modal-card-wide", Boolean(wide));
-  document.getElementById("oauth-modal").classList.remove("hidden");
+  modal.classList.remove("hidden");
+  modal.classList.add("is-open");
 }
 
 const LAB_TO_GUIDE_MAP = {
@@ -592,42 +609,49 @@ window.openExpandedDiagram = function (guideId) {
 };
 
 window.closeGuideDrawer = function () {
-  document.getElementById("guide-drawer-backdrop")?.classList.add("hidden");
+  const backdrop = document.getElementById("guide-drawer-backdrop");
+  if (!backdrop) return;
+  backdrop.classList.remove("is-open");
+  backdrop.classList.add("hidden");
 };
 
 window.openGuideDrawer = function (labId) {
   if (!window.OAuthGuides) return;
   const guideId = LAB_TO_GUIDE_MAP[labId] || "pkce";
   const g = window.OAuthGuides.GUIDES[guideId];
-  if (!g) return;
+  const backdrop = document.getElementById("guide-drawer-backdrop");
+  const titleEl = document.getElementById("guide-drawer-title");
+  const bodyEl = document.getElementById("guide-drawer-body");
+  if (!g || !backdrop || !titleEl || !bodyEl) return;
 
   const envRows = g.envTable
     .map(([k, v]) => `<tr><td><code>${escapeHtml(k)}</code></td><td class="val-cell">${escapeHtml(v)}</td></tr>`)
     .join("");
   const svgDiagram = window.OAuthGuides.buildSequenceSvg(g.actors, g.seqSteps, { guideId: g.id, showExpand: true });
 
-  document.getElementById("guide-drawer-title").textContent = g.title;
-  document.getElementById("guide-drawer-body").innerHTML = `
+  titleEl.textContent = g.title;
+  bodyEl.innerHTML = `
     <p style="font-size:0.86rem;margin-top:0">${escapeHtml(g.summary)}</p>
     <h4 class="sub-label">Diagrama de secuencia</h4>
     ${svgDiagram}
     <h4 class="sub-label" style="margin-top:1rem">Parámetros clave</h4>
     <table class="data-table"><tbody>${envRows}</tbody></table>
     <div class="field-group">
-      <div class="field-head"><span class="sub-label" style="margin:0">cURL</span><button class="btn-copy" type="button" onclick='copyText(${JSON.stringify(g.curl)}, this)'>Copiar</button></div>
+      <div class="field-head"><span class="sub-label" style="margin:0">cURL</span><button class="btn-copy" type="button" ${registerCopy(g.curl)}>Copiar</button></div>
       <pre>${escapeHtml(g.curl)}</pre>
     </div>
     <div class="field-group">
-      <div class="field-head"><span class="sub-label" style="margin:0">Postman (backend_local/)</span><button class="btn-copy" type="button" onclick='copyText(${JSON.stringify(g.postman)}, this)'>Copiar</button></div>
+      <div class="field-head"><span class="sub-label" style="margin:0">Postman (backend_local/)</span><button class="btn-copy" type="button" ${registerCopy(g.postman)}>Copiar</button></div>
       <pre>${escapeHtml(g.postman)}</pre>
     </div>
     <h4 class="sub-label" style="margin-top:1rem">Errores comunes</h4>
     <ul class="clean-list">${g.pitfalls.map((p) => `<li>${escapeHtml(p)}</li>`).join("")}</ul>
     <div class="inline-row" style="margin-top:1rem;margin-bottom:0">
-      <a class="btn btn-secondary btn-sm" href="${escapeHtml(appUrl("guias"))}" onclick="closeGuideDrawer()">Abrir en pestaña Guías ↗</a>
+      <a class="btn btn-secondary btn-sm" href="${escapeHtml(appUrl("guias"))}" data-action="close-drawer">Abrir en pestaña Guías ↗</a>
     </div>
   `;
-  document.getElementById("guide-drawer-backdrop")?.classList.remove("hidden");
+  backdrop.classList.remove("hidden");
+  backdrop.classList.add("is-open");
 };
 
 window.openGuideModal = function (labId) {
@@ -770,15 +794,15 @@ function renderGuidesPage() {
         <section class="guide-section">
           <h3>5. Procedimiento paso a paso (cURL / Postman / Python)</h3>
           <div class="field-group" style="margin-top:0">
-            <div class="field-head"><span class="sub-label" style="margin:0">cURL</span><button class="btn-copy" type="button" onclick='copyText(${JSON.stringify(g.curl)}, this)'>Copiar</button></div>
+            <div class="field-head"><span class="sub-label" style="margin:0">cURL</span><button class="btn-copy" type="button" ${registerCopy(g.curl)}>Copiar</button></div>
             <pre>${escapeHtml(g.curl)}</pre>
           </div>
           <div class="field-group">
-            <div class="field-head"><span class="sub-label" style="margin:0">Postman (backend_local/)</span><button class="btn-copy" type="button" onclick='copyText(${JSON.stringify(g.postman)}, this)'>Copiar</button></div>
+            <div class="field-head"><span class="sub-label" style="margin:0">Postman (backend_local/)</span><button class="btn-copy" type="button" ${registerCopy(g.postman)}>Copiar</button></div>
             <pre>${escapeHtml(g.postman)}</pre>
           </div>
           <div class="field-group">
-            <div class="field-head"><span class="sub-label" style="margin:0">Python (requests)</span><button class="btn-copy" type="button" onclick='copyText(${JSON.stringify(g.python)}, this)'>Copiar</button></div>
+            <div class="field-head"><span class="sub-label" style="margin:0">Python (requests)</span><button class="btn-copy" type="button" ${registerCopy(g.python)}>Copiar</button></div>
             <pre>${escapeHtml(g.python)}</pre>
           </div>
         </section>
@@ -1965,7 +1989,7 @@ function renderLabDetail() {
   const stepBanner = `
     <div class="step-goal-banner">
       <p class="step-goal-text"><strong>Paso ${currentStep.num}:</strong> ${escapeHtml(goalText)}</p>
-      <button class="btn btn-secondary btn-sm" type="button" onclick="openGuideDrawer('${labId}')">Ver guía</button>
+      <button class="btn btn-secondary btn-sm" type="button" data-action="open-guide" data-lab-id="${labId}">Ver guía</button>
     </div>`;
 
   const mainPanel = currentStep.unlocked
@@ -2008,24 +2032,24 @@ function renderLabDetail() {
   container.innerHTML = `
     <div class="lab-detail-header">
       <div class="lab-detail-title">
-        <button class="btn btn-secondary btn-sm" type="button" onclick="backToLabsGrid()">← Volver a Labs</button>
+        <button class="btn btn-secondary btn-sm" type="button" data-action="back-to-labs">← Volver a Labs</button>
         <h2>${escapeHtml(def.title)}</h2>
         <span class="badge ${def.badge.cls}">${escapeHtml(def.badge.text)}</span>
       </div>
       <div class="lab-header-actions">
-        <button class="btn btn-secondary btn-sm btn-icon-text" type="button" onclick="openMissionModal('${labId}')">
+        <button class="btn btn-secondary btn-sm btn-icon-text" type="button" data-action="open-instructions" data-lab-id="${labId}">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>
           Instrucciones
         </button>
-        <button class="btn btn-secondary btn-sm btn-icon-text" type="button" onclick="openGuideModal('${labId}')">
+        <button class="btn btn-secondary btn-sm btn-icon-text" type="button" data-action="open-guide" data-lab-id="${labId}">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
           Guía
         </button>
-        <button class="btn btn-secondary btn-sm btn-icon-text" type="button" onclick="toggleLabHintsDrawer()">
+        <button class="btn btn-secondary btn-sm btn-icon-text" type="button" data-action="toggle-hints">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18h6"/><path d="M10 22h4"/><path d="M15.09 14c.18-.98.65-1.74 1.41-2.5A4.65 4.65 0 0 0 18 8 6 6 0 0 0 6 8c0 1 .23 2.23 1.5 3.5A4.61 4.61 0 0 1 8.91 14"/></svg>
           ${appState.labHintsOpen ? "Ocultar Pistas" : "Pistas"}
         </button>
-        <button class="btn btn-secondary btn-sm" type="button" onclick="resetLab('${labId}')">Reiniciar</button>
+        <button class="btn btn-secondary btn-sm" type="button" data-action="reset-lab" data-lab-id="${labId}">Reiniciar</button>
       </div>
     </div>
 
@@ -2251,11 +2275,33 @@ function syncSnippetsFromActiveLab() {
 }
 
 /* ---------- Inicialización ---------- */
+/* ---------- Delegación global de eventos + Inicialización ---------- */
+document.addEventListener("click", (e) => {
+  const actionEl = e.target.closest("[data-action]");
+  if (!actionEl) return;
+  const action = actionEl.dataset.action;
+  const labId = actionEl.dataset.labId;
+  const guideId = actionEl.dataset.guideId;
+
+  if (action === "open-lab" && labId) return openLab(labId);
+  if (action === "open-instructions" && labId) return openMissionModal(labId);
+  if (action === "open-guide" && labId) return openGuideDrawer(labId);
+  if (action === "toggle-hints") return toggleLabHintsDrawer();
+  if (action === "expand-diagram" && guideId) return openExpandedDiagram(guideId);
+  if (action === "back-to-labs") return backToLabsGrid();
+  if (action === "reset-lab" && labId) return resetLab(labId);
+  if (action === "close-drawer") return closeGuideDrawer();
+  if (action === "copy-store") {
+    const text = COPY_STORE[actionEl.dataset.copyId];
+    if (text !== undefined) copyText(text, actionEl);
+  }
+});
+
 document.addEventListener("DOMContentLoaded", () => {
   initTheme();
   loadLabState();
 
-  document.getElementById("btn-theme-toggle").addEventListener("click", () => {
+  document.getElementById("btn-theme-toggle")?.addEventListener("click", () => {
     const cur = document.documentElement.getAttribute("data-theme");
     applyTheme(cur === "light" ? "dark" : "light");
   });
@@ -2266,17 +2312,13 @@ document.addEventListener("DOMContentLoaded", () => {
       document.querySelectorAll(".tool-panel").forEach((p) => p.classList.remove("active"));
       pill.classList.add("active");
       appState.activeTool = pill.dataset.tool;
-      document.getElementById(`tool-panel-${pill.dataset.tool}`).classList.add("active");
+      document.getElementById(`tool-panel-${pill.dataset.tool}`)?.classList.add("active");
     });
   });
 
-  document.querySelectorAll(".open-lab-btn").forEach((btn) => {
-    btn.addEventListener("click", () => openLab(btn.dataset.lab));
-  });
-
-  document.getElementById("btn-open-student").addEventListener("click", openStudentModal);
-  document.getElementById("modal-close").addEventListener("click", closeOAuthModal);
-  document.getElementById("oauth-modal").addEventListener("click", (e) => {
+  document.getElementById("btn-open-student")?.addEventListener("click", openStudentModal);
+  document.getElementById("modal-close")?.addEventListener("click", closeOAuthModal);
+  document.getElementById("oauth-modal")?.addEventListener("click", (e) => {
     if (e.target.id === "oauth-modal") closeOAuthModal();
   });
 
@@ -2288,27 +2330,31 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   });
 
-  document.getElementById("btn-gen-pkce").addEventListener("click", async () => {
-    const v = generateCodeVerifier(document.getElementById("tool-pkce-len").value);
+  document.getElementById("btn-gen-pkce")?.addEventListener("click", async () => {
+    const v = generateCodeVerifier(document.getElementById("tool-pkce-len")?.value);
     const c = await computeS256Challenge(v);
-    document.getElementById("tool-pkce-verifier").value = v;
-    document.getElementById("tool-pkce-challenge").value = c;
+    const vEl = document.getElementById("tool-pkce-verifier");
+    const cEl = document.getElementById("tool-pkce-challenge");
+    if (vEl) vEl.value = v;
+    if (cEl) cEl.value = c;
   });
 
-  document.getElementById("tool-sha-email").addEventListener("input", updateShaTool);
-  document.getElementById("tool-sha-codigo").addEventListener("input", updateShaTool);
-  document.getElementById("tool-jwt-input").addEventListener("input", updateJwtTool);
+  document.getElementById("tool-sha-email")?.addEventListener("input", updateShaTool);
+  document.getElementById("tool-sha-codigo")?.addEventListener("input", updateShaTool);
+  document.getElementById("tool-jwt-input")?.addEventListener("input", updateJwtTool);
 
   document.getElementById("btn-load-access-jwt")?.addEventListener("click", () => {
     const tok = appState.lastHttpResponse?.body?.access_token;
     if (!tok) return alert("Ejecuta primero POST /token para obtener un access_token.");
-    document.getElementById("tool-jwt-input").value = tok;
+    const el = document.getElementById("tool-jwt-input");
+    if (el) el.value = tok;
     updateJwtTool();
   });
   document.getElementById("btn-load-refresh-jwt")?.addEventListener("click", () => {
     const tok = appState.lastHttpResponse?.body?.refresh_token;
     if (!tok) return alert("Ejecuta primero POST /token para obtener un refresh_token.");
-    document.getElementById("tool-jwt-input").value = tok;
+    const el = document.getElementById("tool-jwt-input");
+    if (el) el.value = tok;
     updateJwtTool();
   });
 
@@ -2320,10 +2366,10 @@ document.addEventListener("DOMContentLoaded", () => {
       renderSnippet();
     });
   });
-  document.getElementById("snippet-lang").addEventListener("change", renderSnippet);
-  document.getElementById("btn-sync-snippets").addEventListener("click", syncSnippetsFromActiveLab);
+  document.getElementById("snippet-lang")?.addEventListener("change", renderSnippet);
+  document.getElementById("btn-sync-snippets")?.addEventListener("click", syncSnippetsFromActiveLab);
   ["snip-client-id", "snip-client-secret", "snip-code", "snip-verifier", "snip-device-code", "snip-password", "snip-refresh", "snip-access"].forEach(
-    (id) => document.getElementById(id).addEventListener("input", renderSnippet)
+    (id) => document.getElementById(id)?.addEventListener("input", renderSnippet)
   );
 
   document.getElementById("btn-dl-postman-col")?.addEventListener("click", () => {
