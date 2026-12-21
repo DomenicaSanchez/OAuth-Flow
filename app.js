@@ -283,14 +283,70 @@ function base64UrlEncode(buffer) {
   return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
+function sha256FallbackBytes(bytes) {
+  const K = [
+    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+    0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+    0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+    0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+    0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+    0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+  ];
+  const H = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
+  const bitLen = bytes.length * 8;
+  const padLen = ((bytes.length + 9 + 63) & ~63);
+  const buf = new Uint8Array(padLen);
+  buf.set(bytes);
+  buf[bytes.length] = 0x80;
+  const dv = new DataView(buf.buffer);
+  dv.setUint32(padLen - 8, Math.floor(bitLen / 0x100000000), false);
+  dv.setUint32(padLen - 4, bitLen >>> 0, false);
+  const w = new Uint32Array(64);
+  const rotr = (x, n) => (x >>> n) | (x << (32 - n));
+  for (let i = 0; i < padLen; i += 64) {
+    for (let t = 0; t < 16; t++) w[t] = dv.getUint32(i + t * 4, false);
+    for (let t = 16; t < 64; t++) {
+      const s0 = rotr(w[t - 15], 7) ^ rotr(w[t - 15], 18) ^ (w[t - 15] >>> 3);
+      const s1 = rotr(w[t - 2], 17) ^ rotr(w[t - 2], 19) ^ (w[t - 2] >>> 10);
+      w[t] = (w[t - 16] + s0 + w[t - 7] + s1) >>> 0;
+    }
+    let [a, b, c, d, e, f, g, h] = H;
+    for (let t = 0; t < 64; t++) {
+      const S1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25);
+      const ch = (e & f) ^ (~e & g);
+      const temp1 = (h + S1 + ch + K[t] + w[t]) >>> 0;
+      const S0 = rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22);
+      const maj = (a & b) ^ (a & c) ^ (b & c);
+      const temp2 = (S0 + maj) >>> 0;
+      h = g; g = f; f = e; e = (d + temp1) >>> 0;
+      d = c; c = b; b = a; a = (temp1 + temp2) >>> 0;
+    }
+    H[0] = (H[0] + a) >>> 0; H[1] = (H[1] + b) >>> 0; H[2] = (H[2] + c) >>> 0; H[3] = (H[3] + d) >>> 0;
+    H[4] = (H[4] + e) >>> 0; H[5] = (H[5] + f) >>> 0; H[6] = (H[6] + g) >>> 0; H[7] = (H[7] + h) >>> 0;
+  }
+  const out = new Uint8Array(32);
+  const outDv = new DataView(out.buffer);
+  H.forEach((val, idx) => outDv.setUint32(idx * 4, val, false));
+  return out;
+}
+
 async function computeS256Challenge(verifier) {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier));
-  return base64UrlEncode(digest);
+  const data = new TextEncoder().encode(verifier);
+  if (window.crypto && window.crypto.subtle) {
+    const digest = await window.crypto.subtle.digest("SHA-256", data);
+    return base64UrlEncode(digest);
+  }
+  return base64UrlEncode(sha256FallbackBytes(data));
 }
 
 async function computeSha256Hex(text) {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
-  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+  const data = new TextEncoder().encode(text);
+  const bytes = (window.crypto && window.crypto.subtle)
+    ? new Uint8Array(await window.crypto.subtle.digest("SHA-256", data))
+    : sha256FallbackBytes(data);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
 function decodeJwtPart(part) {
@@ -310,12 +366,33 @@ function escapeHtml(str) {
 }
 
 function copyText(text, btn) {
-  navigator.clipboard.writeText(text).then(() => {
+  const str = String(text ?? "");
+  const showOk = () => {
     if (!btn) return;
     const orig = btn.textContent;
     btn.textContent = "¡Copiado!";
-    setTimeout(() => (btn.textContent = orig), 1200);
-  });
+    setTimeout(() => { btn.textContent = orig; }, 1200);
+  };
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(str).then(showOk).catch(() => {
+      fallbackCopyText(str);
+      showOk();
+    });
+  } else {
+    fallbackCopyText(str);
+    showOk();
+  }
+}
+
+function fallbackCopyText(str) {
+  const ta = document.createElement("textarea");
+  ta.value = str;
+  ta.style.position = "fixed";
+  ta.style.opacity = "0";
+  document.body.appendChild(ta);
+  ta.select();
+  try { document.execCommand("copy"); } catch { /* ignore */ }
+  ta.remove();
 }
 
 function saveLabState() {
@@ -742,6 +819,96 @@ function parseCurrentRoute() {
   };
 }
 
+function normalizeToolTabId(raw) {
+  const t = String(raw || "").trim().toLowerCase();
+  if (t === "constructor" || t === "http") return "builder";
+  return t || "pkce";
+}
+
+function renderTools(tabId) {
+  ensureHttpBuilderMounted();
+  activateToolTab(normalizeToolTabId(tabId || appState.activeTool || "pkce"));
+}
+
+function isEndpointSubpage(path) {
+  return [
+    "/authorize",
+    "/callback",
+    "/token",
+    "/refresh",
+    "/device/code",
+    "/device",
+    "/api/profile",
+    "/api/products",
+  ].includes(path);
+}
+
+function switchMainView(view, options = {}) {
+  const labsSec = document.getElementById("tab-labs");
+  const toolsSec = document.getElementById("tab-tools");
+  const guidesSec = document.getElementById("tab-guides");
+  const epSec = document.getElementById("tab-endpoint");
+
+  document.querySelectorAll(".nav-tab[data-view]").forEach((a) => {
+    const isAct = a.dataset.view === view;
+    a.classList.toggle("active", isAct);
+    a.setAttribute("aria-current", isAct ? "page" : "false");
+  });
+  [labsSec, toolsSec, guidesSec, epSec].forEach((s) => s && s.classList.remove("active"));
+
+  if (view === "guides") {
+    guidesSec?.classList.add("active");
+    renderGuidesPage();
+    return;
+  }
+
+  if (view === "tools") {
+    toolsSec?.classList.add("active");
+    const targetTab = normalizeToolTabId(options.tab || appState.activeTool || "pkce");
+    renderTools(targetTab);
+    if (options.flow || options.ep) {
+      applyHttpBuilderPreset(options.flow || builderState.flow, options.ep || null, Boolean(options.loadTemplate));
+    }
+    return;
+  }
+
+  labsSec?.classList.add("active");
+  if (appState.labViewMode === "detail") {
+    document.getElementById("labs-grid-view")?.classList.add("hidden");
+    document.getElementById("lab-detail-view")?.classList.remove("hidden");
+    renderLabDetail();
+  } else {
+    document.getElementById("lab-detail-view")?.classList.add("hidden");
+    document.getElementById("labs-grid-view")?.classList.remove("hidden");
+  }
+}
+
+window.navigateToTools = function (tabId = "pkce", context = null) {
+  const targetTab = normalizeToolTabId(tabId);
+  const flow = context?.flow || (context?.labId ? LAB_TO_GUIDE_MAP[context.labId] : null);
+  const ep = context?.ep || (context?.labId ? mapLabStepToBuilderEp(context.labId, appState.labs[context.labId]?.selectedStep || 1) : null);
+  const { path } = parseCurrentRoute();
+
+  if (!isEndpointSubpage(path) && document.getElementById("tab-tools")) {
+    switchMainView("tools", { tab: targetTab, flow, ep, loadTemplate: context?.loadTemplate });
+    const qs = new URLSearchParams({ view: "tools", tab: targetTab });
+    if (flow) qs.set("flow", flow);
+    if (ep) qs.set("ep", ep);
+    try {
+      window.history.replaceState(null, "", `${BASE_PATH}?${qs.toString()}`);
+    } catch {
+      // ignore history errors
+    }
+    window.scrollTo({ top: 0, behavior: "smooth" });
+    return;
+  }
+
+  const qs = new URLSearchParams({ view: "tools", tab: targetTab });
+  if (flow) qs.set("flow", flow);
+  if (ep) qs.set("ep", ep);
+  window.location.href = `${BASE_PATH}?${qs.toString()}`;
+};
+
 function routeApp() {
   const { path, query, fragment } = parseCurrentRoute();
   const labsSec = document.getElementById("tab-labs");
@@ -749,53 +916,35 @@ function routeApp() {
   const guidesSec = document.getElementById("tab-guides");
   const epSec = document.getElementById("tab-endpoint");
 
-  document.querySelectorAll(".nav-tab[data-nav-route]").forEach((a) => {
-    a.setAttribute("href", appUrl(a.dataset.navRoute));
+  document.querySelectorAll(".nav-tab[data-view]").forEach((a) => {
+    const v = a.dataset.view;
+    a.setAttribute("href", v === "labs" ? BASE_PATH : `${BASE_PATH}?view=${encodeURIComponent(v)}`);
     a.classList.remove("active");
   });
   [labsSec, toolsSec, guidesSec, epSec].forEach((s) => s && s.classList.remove("active"));
 
-  if (path === "/guias" || path === "/guides") {
-    document.querySelector('.nav-tab[data-tab="guides"]')?.classList.add("active");
-    guidesSec.classList.add("active");
-    renderGuidesPage();
-    return;
+  const qView = (query.get("view") || fragment.get("view") || "").toLowerCase();
+  const qTab = query.get("tab") || query.get("tool") || fragment.get("tab") || "";
+  const qFlow = query.get("flow") || "";
+  const qEp = query.get("ep") || "";
+
+  if (!isEndpointSubpage(path)) {
+    if (path === "/guias" || path === "/guides" || qView === "guides") {
+      switchMainView("guides");
+      return;
+    }
+    if (path === "/herramientas" || path === "/tools" || qView === "tools") {
+      switchMainView("tools", { tab: qTab || appState.activeTool || "pkce", flow: qFlow, ep: qEp, loadTemplate: Boolean(qFlow || qEp) });
+      return;
+    }
+    if (path === "/labs" || path === "/" || qView === "labs") {
+      switchMainView("labs");
+      return;
+    }
   }
 
-  if (path === "/herramientas" || path === "/tools") {
-    document.querySelector('.nav-tab[data-tab="tools"]')?.classList.add("active");
-    toolsSec?.classList.add("active");
-    ensureHttpBuilderMounted();
-    const qTool = query.get("tool");
-    const qFlow = query.get("flow");
-    const qEp = query.get("ep");
-    if (qTool) {
-      activateToolTab(qTool);
-    } else if (appState.activeTool) {
-      activateToolTab(appState.activeTool);
-    }
-    if (qFlow || qEp) {
-      applyHttpBuilderPreset(qFlow || builderState.flow, qEp || null, true);
-    }
-    return;
-  }
-
-  if (path === "/labs" || path === "/") {
-    document.querySelector('.nav-tab[data-tab="labs"]')?.classList.add("active");
-    labsSec.classList.add("active");
-    if (appState.labViewMode === "detail") {
-      document.getElementById("labs-grid-view").classList.add("hidden");
-      document.getElementById("lab-detail-view").classList.remove("hidden");
-      renderLabDetail();
-    } else {
-      document.getElementById("lab-detail-view").classList.add("hidden");
-      document.getElementById("labs-grid-view").classList.remove("hidden");
-    }
-    return;
-  }
-
-  document.querySelector('.nav-tab[data-tab="labs"]')?.classList.add("active");
-  epSec.classList.add("active");
+  document.querySelector('.nav-tab[data-view="labs"]')?.classList.add("active");
+  epSec?.classList.add("active");
 
   if (path === "/authorize") return renderAuthorizePage(query);
   if (path === "/callback") return renderCallbackPage(query, fragment);
@@ -2962,9 +3111,61 @@ function openToolInstructionsModal(toolId) {
   );
 }
 
+function validateStateComparison() {
+  const sent = (document.getElementById("tool-state-sent")?.value || "").trim();
+  const recv = (document.getElementById("tool-state-recv")?.value || "").trim();
+  const badge = document.getElementById("tool-state-status");
+  if (!badge) return;
+  if (!sent && !recv) {
+    badge.className = "badge";
+    badge.textContent = "Esperando comparación";
+    return;
+  }
+  if (sent === recv) {
+    badge.className = "badge badge-green";
+    badge.textContent = "✓ Válido (coinciden)";
+  } else {
+    badge.className = "badge badge-red";
+    badge.textContent = "✗ Posible ataque CSRF (no coinciden)";
+  }
+}
+
+const CURL_ENV_STORAGE_KEY = "oauth_curl_custom_env";
+
+function cleanBaseUrl(url) {
+  return String(url || "").trim().replace(/\/+$/, "");
+}
+
 /* ---------- Inicialización ---------- */
 /* ---------- Delegación global de eventos + Inicialización ---------- */
 document.addEventListener("click", (e) => {
+  const navViewEl = e.target.closest(".nav-tab[data-view], [data-view]:not(.tool-pill)");
+  if (navViewEl) {
+    const view = navViewEl.dataset.view;
+    const { path } = parseCurrentRoute();
+    if (!isEndpointSubpage(path) && document.getElementById("tab-labs") && document.getElementById("tab-tools") && document.getElementById("tab-guides")) {
+      e.preventDefault();
+      switchMainView(view);
+      try {
+        const nextUrl = view === "labs" ? BASE_PATH : `${BASE_PATH}?view=${encodeURIComponent(view)}`;
+        window.history.replaceState(null, "", nextUrl);
+      } catch {
+        // ignore history errors
+      }
+    }
+    return;
+  }
+
+  const openToolEl = e.target.closest("[data-open-tool]");
+  if (openToolEl) {
+    e.preventDefault();
+    navigateToTools(openToolEl.dataset.openTool, {
+      flow: openToolEl.dataset.flow || null,
+      ep: openToolEl.dataset.ep || null,
+    });
+    return;
+  }
+
   const pill = e.target.closest("#tab-tools .tool-pill[data-tool]");
   if (pill) {
     activateToolTab(pill.dataset.tool);
@@ -3016,6 +3217,127 @@ document.addEventListener("click", (e) => {
     return;
   }
 
+  const genPkceBtn = e.target.closest("#btn-gen-pkce");
+  if (genPkceBtn) {
+    (async () => {
+      const v = generateCodeVerifier(document.getElementById("tool-pkce-len")?.value);
+      const c = await computeS256Challenge(v);
+      const vEl = document.getElementById("tool-pkce-verifier");
+      const cEl = document.getElementById("tool-pkce-challenge");
+      if (vEl) vEl.value = v;
+      if (cEl) cEl.value = c;
+    })();
+    return;
+  }
+
+  const valPkceBtn = e.target.closest("#btn-val-pkce");
+  if (valPkceBtn) {
+    (async () => {
+      const v = (document.getElementById("pkce-val-verifier")?.value || "").trim();
+      const c = (document.getElementById("pkce-val-challenge")?.value || "").trim();
+      const badge = document.getElementById("pkce-val-status");
+      if (!badge) return;
+      if (!v || !c) {
+        badge.className = "badge badge-amber";
+        badge.textContent = "Ingresa code_verifier y code_challenge";
+        return;
+      }
+      if (v.length < 43 || v.length > 128 || !/^[A-Za-z0-9\-._~]+$/.test(v)) {
+        badge.className = "badge badge-red";
+        badge.textContent = "✗ No coincide (longitud inválida: 43–128 chars URI-seguros)";
+        return;
+      }
+      const expected = await computeS256Challenge(v);
+      if (expected === c) {
+        badge.className = "badge badge-green";
+        badge.textContent = "✓ Coincide (S256 válido)";
+      } else {
+        badge.className = "badge badge-red";
+        badge.textContent = "✗ No coincide (invalid_pkce)";
+      }
+    })();
+    return;
+  }
+
+  const genStateBtn = e.target.closest("#btn-gen-state");
+  if (genStateBtn) {
+    const arr = new Uint8Array(18);
+    crypto.getRandomValues(arr);
+    const s = base64UrlEncode(arr);
+    const genEl = document.getElementById("tool-state-gen");
+    if (genEl) genEl.value = s;
+    return;
+  }
+
+  if (e.target.closest("#btn-dl-pkce-sh")) {
+    return downloadScriptFile("gen_pkce.sh", getPkceScript("sh"), e.target.closest("#btn-dl-pkce-sh"), false);
+  }
+  if (e.target.closest("#btn-dl-pkce-ps1")) {
+    return downloadScriptFile("gen_pkce.ps1", getPkceScript("ps1"), e.target.closest("#btn-dl-pkce-ps1"), true);
+  }
+  if (e.target.closest("#btn-dl-pkce-py")) {
+    return downloadScriptFile("gen_pkce.py", getPkceScript("py"), e.target.closest("#btn-dl-pkce-py"), false);
+  }
+
+  if (e.target.closest("#btn-load-access-jwt")) {
+    const tok = appState.lastHttpResponse?.body?.access_token;
+    if (!tok) return alert("Ejecuta primero POST /token para obtener un access_token.");
+    const el = document.getElementById("tool-jwt-input");
+    if (el) el.value = tok;
+    updateJwtTool();
+    return;
+  }
+  if (e.target.closest("#btn-load-refresh-jwt")) {
+    const tok = appState.lastHttpResponse?.body?.refresh_token;
+    if (!tok) return alert("Ejecuta primero POST /token para obtener un refresh_token.");
+    const el = document.getElementById("tool-jwt-input");
+    if (el) el.value = tok;
+    updateJwtTool();
+    return;
+  }
+  if (e.target.closest("#btn-clear-jwt")) {
+    const el = document.getElementById("tool-jwt-input");
+    if (el) el.value = "";
+    updateJwtTool();
+    return;
+  }
+  if (e.target.closest("#btn-cmp-jwt")) {
+    compareJwtTokens();
+    return;
+  }
+  if (e.target.closest("#btn-cb-parse-clear")) {
+    const el = document.getElementById("cb-parse-in");
+    if (el) el.value = "";
+    parseCallbackUrl();
+    return;
+  }
+  if (e.target.closest("#btn-dl-start-script")) {
+    const ext = appState.backendOs === "win" ? "ps1" : "sh";
+    return downloadScriptFile(`start_local.${ext}`, getBackendStartScript(ext), e.target.closest("#btn-dl-start-script"), ext === "ps1");
+  }
+  if (e.target.closest("#btn-center-dl-pkce")) {
+    return downloadScriptFile(`gen_pkce.${appState.centerOs}`, getPkceScript(appState.centerOs), e.target.closest("#btn-center-dl-pkce"), appState.centerOs === "ps1");
+  }
+  if (e.target.closest("#btn-center-dl-sha")) {
+    return downloadScriptFile(`sha256_gen.${appState.centerOs}`, getShaScript(appState.centerOs), e.target.closest("#btn-center-dl-sha"), appState.centerOs === "ps1");
+  }
+  if (e.target.closest("#btn-center-dl-start")) {
+    const ext = appState.centerOs === "ps1" ? "ps1" : "sh";
+    return downloadScriptFile(`start_local.${ext}`, getBackendStartScript(ext), e.target.closest("#btn-center-dl-start"), ext === "ps1");
+  }
+  if (e.target.closest("#btn-center-dl-flow")) {
+    const flow = document.getElementById("auto-script-flow")?.value || "pkce";
+    renderAutoTestScript(flow, appState.centerOs);
+    const content = document.getElementById("auto-script-out")?.textContent || "";
+    return downloadScriptFile(`test_${flow}.${appState.centerOs}`, content + "\n", e.target.closest("#btn-center-dl-flow"), appState.centerOs === "ps1");
+  }
+  if (e.target.closest("#btn-dl-postman-col")) {
+    return downloadJsonFile("oauth_lab.postman_collection.json", buildPostmanCollection());
+  }
+  if (e.target.closest("#btn-dl-postman-env")) {
+    return downloadJsonFile("oauth_lab.postman_environment.json", buildPostmanEnvironment());
+  }
+
   const actionEl = e.target.closest("[data-action]");
   if (!actionEl) return;
   const action = actionEl.dataset.action;
@@ -3046,6 +3368,22 @@ document.addEventListener("click", (e) => {
   }
 });
 
+document.addEventListener("input", (e) => {
+  const id = e.target?.id;
+  if (!id) return;
+  if (id === "tool-sha-email" || id === "tool-sha-codigo") updateShaTool();
+  else if (id === "tool-sha-free-in") updateFreeShaTool();
+  else if (id === "b64-in") updateB64Tool();
+  else if (id === "urlenc-in") updateUrlEncTool();
+  else if (id === "basic-cid" || id === "basic-csec") updateBasicAuthTool();
+  else if (id === "tool-jwt-input") updateJwtTool();
+  else if (id === "tool-state-sent" || id === "tool-state-recv") validateStateComparison();
+  else if (id === "cb-parse-in") parseCallbackUrl();
+  else if (id === "dbg-redir-a" || id === "dbg-redir-b") updateRedirectComparator();
+  else if (id === "dbg-scope-in") updateScopeValidator();
+  else if (id === "dbg-err-search") renderErrorDict(e.target.value);
+});
+
 document.addEventListener("DOMContentLoaded", () => {
   initTheme();
   loadLabState();
@@ -3061,378 +3399,22 @@ document.addEventListener("DOMContentLoaded", () => {
     if (e.target.id === "oauth-modal") closeOAuthModal();
   });
 
-  document.getElementById("btn-gen-pkce")?.addEventListener("click", async () => {
-    const v = generateCodeVerifier(document.getElementById("tool-pkce-len")?.value);
-    const c = await computeS256Challenge(v);
-    const vEl = document.getElementById("tool-pkce-verifier");
-    const cEl = document.getElementById("tool-pkce-challenge");
-    if (vEl) vEl.value = v;
-    if (cEl) cEl.value = c;
-  });
-
-  document.getElementById("btn-val-pkce")?.addEventListener("click", async () => {
-    const v = (document.getElementById("pkce-val-verifier")?.value || "").trim();
-    const c = (document.getElementById("pkce-val-challenge")?.value || "").trim();
-    const badge = document.getElementById("pkce-val-status");
-    if (!badge) return;
-    if (!v || !c) {
-      badge.className = "badge badge-amber";
-      badge.textContent = "Ingresa code_verifier y code_challenge";
-      return;
-    }
-    if (v.length < 43 || v.length > 128 || !/^[A-Za-z0-9\-._~]+$/.test(v)) {
-      badge.className = "badge badge-red";
-      badge.textContent = "Error: code_verifier debe tener 43–128 chars URI-seguros";
-      return;
-    }
-    const expected = await computeS256Challenge(v);
-    if (expected === c) {
-      badge.className = "badge badge-green";
-      badge.textContent = "✓ Válido (S256 coincide)";
-    } else {
-      badge.className = "badge badge-red";
-      badge.textContent = "✗ invalid_pkce (no coincide con S256)";
-    }
-  });
-
-  document.getElementById("tool-sha-email")?.addEventListener("input", updateShaTool);
-  document.getElementById("tool-sha-codigo")?.addEventListener("input", updateShaTool);
-  document.getElementById("tool-sha-free-in")?.addEventListener("input", updateFreeShaTool);
-  document.getElementById("b64-in")?.addEventListener("input", updateB64Tool);
   document.getElementById("b64-mode")?.addEventListener("change", updateB64Tool);
-  document.getElementById("urlenc-in")?.addEventListener("input", updateUrlEncTool);
   document.getElementById("urlenc-mode")?.addEventListener("change", updateUrlEncTool);
-  document.getElementById("basic-cid")?.addEventListener("input", updateBasicAuthTool);
-  document.getElementById("basic-csec")?.addEventListener("input", updateBasicAuthTool);
   updateFreeShaTool();
 
-  document.getElementById("tool-jwt-input")?.addEventListener("input", updateJwtTool);
-
-  document.getElementById("btn-load-access-jwt")?.addEventListener("click", () => {
-    const tok = appState.lastHttpResponse?.body?.access_token;
-    if (!tok) return alert("Ejecuta primero POST /token para obtener un access_token.");
-    const el = document.getElementById("tool-jwt-input");
-    if (el) el.value = tok;
-    updateJwtTool();
-  });
-  document.getElementById("btn-load-refresh-jwt")?.addEventListener("click", () => {
-    const tok = appState.lastHttpResponse?.body?.refresh_token;
-    if (!tok) return alert("Ejecuta primero POST /token para obtener un refresh_token.");
-    const el = document.getElementById("tool-jwt-input");
-    if (el) el.value = tok;
-    updateJwtTool();
-  });
-
   renderPkceCli("linux");
-
-  document.getElementById("btn-dl-pkce-sh")?.addEventListener("click", (e) => {
-    downloadScriptFile("gen_pkce.sh", getPkceScript("sh"), e.currentTarget, false);
-  });
-  document.getElementById("btn-dl-pkce-ps1")?.addEventListener("click", (e) => {
-    downloadScriptFile("gen_pkce.ps1", getPkceScript("ps1"), e.currentTarget, true);
-  });
-  document.getElementById("btn-dl-pkce-py")?.addEventListener("click", (e) => {
-    downloadScriptFile("gen_pkce.py", getPkceScript("py"), e.currentTarget, false);
-  });
-
-  document.getElementById("btn-clear-jwt")?.addEventListener("click", () => {
-    const el = document.getElementById("tool-jwt-input");
-    if (el) el.value = "";
-    updateJwtTool();
-  });
-  document.getElementById("btn-cmp-jwt")?.addEventListener("click", compareJwtTokens);
-
-  document.getElementById("cb-parse-in")?.addEventListener("input", parseCallbackUrl);
-  document.getElementById("btn-cb-parse-clear")?.addEventListener("click", () => {
-    const el = document.getElementById("cb-parse-in");
-    if (el) el.value = "";
-    parseCallbackUrl();
-  });
 
   appState.backendOs = "linux";
   const startOut = document.getElementById("backend-start-out");
   if (startOut) startOut.textContent = getBackendStartScript("sh");
-  document.getElementById("btn-dl-start-script")?.addEventListener("click", (e) => {
-    const ext = appState.backendOs === "win" ? "ps1" : "sh";
-    downloadScriptFile(`start_local.${ext}`, getBackendStartScript(ext), e.currentTarget, ext === "ps1");
-  });
 
   appState.centerOs = "sh";
   document.getElementById("auto-script-flow")?.addEventListener("change", (e) => {
     renderAutoTestScript(e.target.value, appState.centerOs);
   });
   renderAutoTestScript("pkce", appState.centerOs);
-
-  document.getElementById("btn-center-dl-pkce")?.addEventListener("click", (e) => {
-    downloadScriptFile(`gen_pkce.${appState.centerOs}`, getPkceScript(appState.centerOs), e.currentTarget, appState.centerOs === "ps1");
-  });
-  document.getElementById("btn-center-dl-sha")?.addEventListener("click", (e) => {
-    downloadScriptFile(`sha256_gen.${appState.centerOs}`, getShaScript(appState.centerOs), e.currentTarget, appState.centerOs === "ps1");
-  });
-  document.getElementById("btn-center-dl-start")?.addEventListener("click", (e) => {
-    const ext = appState.centerOs === "ps1" ? "ps1" : "sh";
-    downloadScriptFile(`start_local.${ext}`, getBackendStartScript(ext), e.currentTarget, ext === "ps1");
-  });
-  document.getElementById("btn-center-dl-flow")?.addEventListener("click", (e) => {
-    const flow = document.getElementById("auto-script-flow")?.value || "pkce";
-    renderAutoTestScript(flow, appState.centerOs);
-    const content = document.getElementById("auto-script-out")?.textContent || "";
-    downloadScriptFile(`test_${flow}.${appState.centerOs}`, content + "\n", e.currentTarget, appState.centerOs === "ps1");
-  });
-
-  document.getElementById("dbg-redir-a")?.addEventListener("input", updateRedirectComparator);
-  document.getElementById("dbg-redir-b")?.addEventListener("input", updateRedirectComparator);
-  document.getElementById("dbg-scope-in")?.addEventListener("input", updateScopeValidator);
-  document.getElementById("dbg-err-search")?.addEventListener("input", (e) => renderErrorDict(e.target.value));
   renderErrorDict("");
-
-function validateStateComparison() {
-  const sent = (document.getElementById("tool-state-sent")?.value || "").trim();
-  const recv = (document.getElementById("tool-state-recv")?.value || "").trim();
-  const badge = document.getElementById("tool-state-status");
-  if (!badge) return;
-  if (!sent && !recv) {
-    badge.className = "badge";
-    badge.textContent = "Esperando comparación";
-    return;
-  }
-  if (sent === recv) {
-    badge.className = "badge badge-green";
-    badge.textContent = "✓ Válido (coinciden)";
-  } else {
-    badge.className = "badge badge-red";
-    badge.textContent = "⚠️ Posible ataque CSRF (no coinciden)";
-  }
-}
-
-const CURL_ENV_STORAGE_KEY = "oauth_curl_custom_env";
-
-function cleanBaseUrl(url) {
-  return String(url || "").trim().replace(/\/+$/, "");
-}
-
-function loadCurlCustomEnv() {
-  try {
-    const raw = localStorage.getItem(CURL_ENV_STORAGE_KEY);
-    if (!raw) return;
-    const saved = JSON.parse(raw);
-    const envEl = document.getElementById("curl-env");
-    const authEl = document.getElementById("curl-custom-auth");
-    const resEl = document.getElementById("curl-custom-res");
-    const redirEl = document.getElementById("curl-custom-redir");
-    if (envEl && saved.env && ["local", "web", "custom"].includes(saved.env)) envEl.value = saved.env;
-    if (authEl && saved.authBase !== undefined) authEl.value = saved.authBase;
-    if (resEl && saved.resBase !== undefined) resEl.value = saved.resBase;
-    if (redirEl && saved.redir !== undefined) redirEl.value = saved.redir;
-  } catch {
-    // ignore storage errors
-  }
-}
-
-function saveCurlCustomEnv() {
-  try {
-    const payload = {
-      env: document.getElementById("curl-env")?.value || "local",
-      authBase: document.getElementById("curl-custom-auth")?.value || "",
-      resBase: document.getElementById("curl-custom-res")?.value || "",
-      redir: document.getElementById("curl-custom-redir")?.value || "",
-    };
-    localStorage.setItem(CURL_ENV_STORAGE_KEY, JSON.stringify(payload));
-  } catch {
-    // ignore storage errors
-  }
-}
-
-function renderCurlTool() {
-  const flow = document.getElementById("curl-flow")?.value || "pkce";
-  const step = document.getElementById("curl-step")?.value || "authorize";
-  const env = document.getElementById("curl-env")?.value || "local";
-  const cid = (document.getElementById("curl-cid")?.value || "").trim() || (flow === "pkce" ? "lab-pkce-client" : flow === "authcode" ? "lab-web-client" : flow === "m2m" ? "lab-m2m-client" : flow === "device" ? "lab-device-client" : flow === "implicit" ? "lab-implicit-client" : "lab-ropc-client");
-  const csec = (document.getElementById("curl-csec")?.value || "").trim() || "CLIENT_SECRET";
-  const code = (document.getElementById("curl-code")?.value || "").trim() || "CODE_AQUI";
-  const pkce = (document.getElementById("curl-pkce")?.value || "").trim() || "CODE_VERIFIER_O_CHALLENGE";
-  const refresh = (document.getElementById("curl-refresh")?.value || "").trim() || "REFRESH_TOKEN";
-  const access = (document.getElementById("curl-access")?.value || "").trim() || "ACCESS_TOKEN";
-  const state = (document.getElementById("curl-state")?.value || "").trim() || "state123";
-
-  const customBox = document.getElementById("curl-custom-env-box");
-  if (customBox) customBox.classList.toggle("hidden", env !== "custom");
-  saveCurlCustomEnv();
-
-  let authBase = env === "web" ? cleanBaseUrl(AUTH_URL) : "http://127.0.0.1:8000";
-  let resBase = env === "web" ? cleanBaseUrl(RES_URL) : "http://127.0.0.1:8001";
-  const slash = env === "web" ? "/" : "";
-  let redir = `${authBase}/callback${slash}`;
-
-  if (env === "custom") {
-    authBase = cleanBaseUrl(document.getElementById("curl-custom-auth")?.value) || "http://172.29.81.80:8000";
-    resBase = cleanBaseUrl(document.getElementById("curl-custom-res")?.value) || "http://172.29.81.80:8001";
-    const customRedir = (document.getElementById("curl-custom-redir")?.value || "").trim();
-    redir = customRedir || `${authBase}/callback`;
-  }
-
-  let cmd = "";
-  let httpMethod = "GET";
-  let directUrl = "";
-  let bodyType = "";
-  let bodyText = "";
-  let isResourceApi = false;
-
-  if (step === "authorize") {
-    httpMethod = "GET";
-    const rt = flow === "implicit" ? "token" : "code";
-    const params = new URLSearchParams({
-      response_type: rt,
-      client_id: cid,
-      redirect_uri: redir,
-      scope: "profile:read products:read",
-      state,
-    });
-    if (flow === "pkce") {
-      params.set("code_challenge", pkce);
-      params.set("code_challenge_method", "S256");
-    }
-    directUrl = `${authBase}/authorize${slash}?${params.toString()}`;
-    const pkcePart = flow === "pkce" ? ` \\\n  --data-urlencode "code_challenge=${pkce}" \\\n  --data-urlencode "code_challenge_method=S256"` : "";
-    cmd = `curl -i -G "${authBase}/authorize${slash}" \\\n  --data-urlencode "response_type=${rt}" \\\n  --data-urlencode "client_id=${cid}" \\\n  --data-urlencode "redirect_uri=${redir}" \\\n  --data-urlencode "scope=profile:read products:read" \\\n  --data-urlencode "state=${state}"${pkcePart}`;
-  } else if (step === "device_code") {
-    httpMethod = "POST";
-    directUrl = `${authBase}/device/code${slash}`;
-    bodyType = "application/x-www-form-urlencoded";
-    const bp = new URLSearchParams({ client_id: cid, scope: "profile:read products:read" });
-    bodyText = bp.toString();
-    cmd = `curl -s -X POST "${directUrl}" \\\n  -d "client_id=${cid}" \\\n  -d "scope=profile:read products:read"`;
-  } else if (step === "token") {
-    httpMethod = "POST";
-    directUrl = `${authBase}/token${slash}`;
-    bodyType = "application/x-www-form-urlencoded";
-    const bp = new URLSearchParams();
-    if (flow === "m2m") {
-      bp.set("grant_type", "client_credentials");
-      bp.set("client_id", cid);
-      bp.set("client_secret", csec);
-      bp.set("scope", "products:read");
-      cmd = `curl -s -X POST "${directUrl}" \\\n  -H "Content-Type: application/x-www-form-urlencoded" \\\n  -d "grant_type=client_credentials" \\\n  -d "client_id=${cid}" \\\n  -d "client_secret=${csec}" \\\n  -d "scope=products:read"`;
-    } else if (flow === "ropc") {
-      const uname = appState.student.username || "usuario";
-      const phash = appState.student.passwordHash || "SHA256_HASH";
-      bp.set("grant_type", "password");
-      bp.set("client_id", cid);
-      bp.set("username", uname);
-      bp.set("password", phash);
-      bp.set("scope", "profile:read products:read");
-      cmd = `curl -s -X POST "${directUrl}" \\\n  -H "Content-Type: application/x-www-form-urlencoded" \\\n  -d "grant_type=password" \\\n  -d "client_id=${cid}" \\\n  -d "username=${uname}" \\\n  -d "password=${phash}" \\\n  -d "scope=profile:read products:read"`;
-    } else if (flow === "device") {
-      bp.set("grant_type", "urn:ietf:params:oauth:grant-type:device_code");
-      bp.set("client_id", cid);
-      bp.set("device_code", code);
-      cmd = `curl -s -X POST "${directUrl}" \\\n  -H "Content-Type: application/x-www-form-urlencoded" \\\n  -d "grant_type=urn:ietf:params:oauth:grant-type:device_code" \\\n  -d "client_id=${cid}" \\\n  -d "device_code=${code}"`;
-    } else {
-      bp.set("grant_type", "authorization_code");
-      bp.set("client_id", cid);
-      bp.set("code", code);
-      bp.set("redirect_uri", redir);
-      if (flow === "authcode") bp.set("client_secret", csec);
-      else bp.set("code_verifier", pkce);
-      const extra = flow === "authcode" ? ` \\\n  -d "client_secret=${csec}"` : ` \\\n  -d "code_verifier=${pkce}"`;
-      cmd = `curl -s -X POST "${directUrl}" \\\n  -H "Content-Type: application/x-www-form-urlencoded" \\\n  -d "grant_type=authorization_code" \\\n  -d "client_id=${cid}" \\\n  -d "code=${code}" \\\n  -d "redirect_uri=${redir}"${extra}`;
-    }
-    bodyText = bp.toString();
-  } else if (step === "refresh") {
-    httpMethod = "POST";
-    directUrl = `${authBase}/refresh${slash}`;
-    bodyType = "application/json";
-    bodyText = JSON.stringify({ refresh_token: refresh }, null, 2);
-    cmd = `curl -s -X POST "${directUrl}" \\\n  -H "Content-Type: application/json" \\\n  -d '{"refresh_token": "${refresh}"}'`;
-  } else {
-    httpMethod = "GET";
-    isResourceApi = true;
-    const path = step === "profile" ? "/api/profile" : "/api/products";
-    directUrl = `${resBase}${path}${slash}`;
-    cmd = `curl -i "${directUrl}" \\\n  -H "Authorization: Bearer ${access}"`;
-  }
-
-  const outEl = document.getElementById("curl-tool-output");
-  if (outEl) outEl.textContent = cmd;
-
-  let directBox = document.getElementById("curl-direct-url-box");
-  if (!directBox && outEl && outEl.parentElement) {
-    directBox = document.createElement("div");
-    directBox.id = "curl-direct-url-box";
-    directBox.className = "direct-url-box";
-    outEl.parentElement.parentElement.insertBefore(directBox, outEl.parentElement);
-  }
-  if (directBox) {
-    const mBadgeCls = httpMethod === "GET" ? "ch-res" : "ch-back";
-    const openTabBtn =
-      httpMethod === "GET"
-        ? `<a class="btn btn-primary btn-sm" href="${escapeHtml(directUrl)}" target="_blank" rel="noopener">Abrir en nueva pestaña ↗</a>`
-        : "";
-    const postBodyHtml =
-      httpMethod === "POST"
-        ? `
-        <div class="direct-sub-block">
-          <div class="field-head">
-            <span class="sub-label" style="margin:0">Body listo para copiar (<code>${escapeHtml(bodyType)}</code>)</span>
-            <button class="btn-copy" type="button" ${registerCopy(bodyText)}>Copiar Body</button>
-          </div>
-          <pre class="direct-url-pre">${escapeHtml(bodyText)}</pre>
-        </div>`
-        : "";
-    const cleanTok = access.replace(/^Bearer\s+/i, "");
-    const authHdr = `Authorization: Bearer ${cleanTok}`;
-    const apiHeadersHtml = isResourceApi
-      ? `
-        <div class="direct-sub-block">
-          <div class="field-head">
-            <span class="sub-label" style="margin:0">Header para petición HTTP</span>
-            <button class="btn-copy" type="button" ${registerCopy(authHdr)}>Copiar Header</button>
-          </div>
-          <pre class="direct-url-pre">${escapeHtml(authHdr)}</pre>
-        </div>
-        <div class="direct-sub-block">
-          <div class="field-head">
-            <span class="sub-label" style="margin:0">Token solo (para Postman → Auth Type: Bearer Token)</span>
-            <button class="btn-copy" type="button" ${registerCopy(cleanTok)}>Copiar Token</button>
-          </div>
-          <pre class="direct-url-pre">${escapeHtml(cleanTok)}</pre>
-        </div>`
-      : "";
-
-    directBox.innerHTML = `
-      <div class="field-head" style="margin-bottom:0.45rem">
-        <div class="inline-row" style="margin-bottom:0;gap:0.45rem">
-          <span class="ch-badge ${mBadgeCls}">${httpMethod}</span>
-          <span class="sub-label" style="margin:0">URL directa (Navegador / Postman)</span>
-        </div>
-        <div class="inline-row" style="margin-bottom:0;gap:0.4rem">
-          <button class="btn-copy" type="button" ${registerCopy(directUrl)}>Copiar URL</button>
-          ${openTabBtn}
-        </div>
-      </div>
-      <pre class="direct-url-pre">${escapeHtml(directUrl)}</pre>
-      ${postBodyHtml}
-      ${apiHeadersHtml}
-    `;
-  }
-}
-
-  document.getElementById("btn-gen-state")?.addEventListener("click", () => {
-    const arr = new Uint8Array(18);
-    crypto.getRandomValues(arr);
-    const s = base64UrlEncode(arr);
-    const genEl = document.getElementById("tool-state-gen");
-    if (genEl) genEl.value = s;
-  });
-  document.getElementById("tool-state-sent")?.addEventListener("input", validateStateComparison);
-  document.getElementById("tool-state-recv")?.addEventListener("input", validateStateComparison);
-
-  document.getElementById("btn-dl-postman-col")?.addEventListener("click", () => {
-    downloadJsonFile("oauth_lab.postman_collection.json", buildPostmanCollection());
-  });
-  document.getElementById("btn-dl-postman-env")?.addEventListener("click", () => {
-    downloadJsonFile("oauth_lab.postman_environment.json", buildPostmanEnvironment());
-  });
 
   document.getElementById("guide-drawer-close")?.addEventListener("click", closeGuideDrawer);
   document.getElementById("guide-drawer-backdrop")?.addEventListener("click", (e) => {
@@ -3756,21 +3738,7 @@ function activateToolTab(toolName) {
 }
 
 window.openLabStepInBuilder = function (labId, ep) {
-  const flow = LAB_TO_GUIDE_MAP[labId] || "pkce";
-  const endpoint = ep || mapLabStepToBuilderEp(labId, appState.labs[labId]?.selectedStep || 1);
-  if (document.getElementById("tab-tools")) {
-    document.querySelectorAll(".nav-tab[data-nav-route]").forEach((a) => a.classList.remove("active"));
-    document.querySelector('.nav-tab[data-tab="tools"]')?.classList.add("active");
-    document.getElementById("tab-labs")?.classList.remove("active");
-    document.getElementById("tab-guides")?.classList.remove("active");
-    document.getElementById("tab-endpoint")?.classList.remove("active");
-    document.getElementById("tab-tools")?.classList.add("active");
-    activateToolTab("builder");
-    applyHttpBuilderPreset(flow, endpoint, false);
-    window.scrollTo({ top: 0, behavior: "smooth" });
-  } else {
-    window.location.href = appUrl(`herramientas?tool=builder&flow=${encodeURIComponent(flow)}&ep=${encodeURIComponent(endpoint)}`);
-  }
+  navigateToTools("builder", { labId, ep });
 };
 
 function computeBuilderFullUrl() {
