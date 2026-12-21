@@ -13,6 +13,8 @@ const KNOWN_ROUTES = [
   "/token",
   "/refresh",
   "/device",
+  "/guias",
+  "/guides",
   "/herramientas",
   "/tools",
   "/labs",
@@ -117,6 +119,7 @@ const appState = {
   labViewMode: "grid",
   detailTab: "action",
   activeTool: "pkce",
+  activeGuide: "pkce",
   snippetEp: "authorize",
   stepHints: {},
   endpointHints: {},
@@ -462,13 +465,21 @@ function routeApp() {
   const { path, query, fragment } = parseCurrentRoute();
   const labsSec = document.getElementById("tab-labs");
   const toolsSec = document.getElementById("tab-tools");
+  const guidesSec = document.getElementById("tab-guides");
   const epSec = document.getElementById("tab-endpoint");
 
   document.querySelectorAll(".nav-tab[data-nav-route]").forEach((a) => {
     a.setAttribute("href", appUrl(a.dataset.navRoute));
     a.classList.remove("active");
   });
-  [labsSec, toolsSec, epSec].forEach((s) => s.classList.remove("active"));
+  [labsSec, toolsSec, guidesSec, epSec].forEach((s) => s && s.classList.remove("active"));
+
+  if (path === "/guias" || path === "/guides") {
+    document.querySelector('.nav-tab[data-tab="guides"]')?.classList.add("active");
+    guidesSec.classList.add("active");
+    renderGuidesPage();
+    return;
+  }
 
   if (path === "/herramientas" || path === "/tools") {
     document.querySelector('.nav-tab[data-tab="tools"]')?.classList.add("active");
@@ -503,6 +514,110 @@ function routeApp() {
   if (path === "/api/products") return renderResourceApiPage("/api/products");
 
   window.location.replace(appUrl(""));
+}
+
+window.selectGuide = function (guideId) {
+  appState.activeGuide = guideId;
+  renderGuidesPage();
+};
+
+function renderGuidesPage() {
+  const container = document.getElementById("tab-guides");
+  if (!container || !window.OAuthGuides) return;
+  const { GUIDES, ORDER, buildSequenceSvg } = window.OAuthGuides;
+  const g = GUIDES[appState.activeGuide] || GUIDES.pkce;
+
+  const sidebarHtml = ORDER.map((id) => {
+    const item = GUIDES[id];
+    const active = item.id === g.id ? "active" : "";
+    return `
+      <button class="guide-nav-btn ${active}" type="button" onclick="selectGuide('${item.id}')">
+        <span>${escapeHtml(item.title)}</span>
+        <span class="badge ${item.badge.cls}" style="align-self:flex-start">${escapeHtml(item.badge.text)}</span>
+      </button>`;
+  }).join("");
+
+  const envRows = g.envTable
+    .map(([k, v]) => `<tr><td><code>${escapeHtml(k)}</code></td><td class="val-cell">${escapeHtml(v)}</td></tr>`)
+    .join("");
+
+  const svgDiagram = buildSequenceSvg(g.actors, g.seqSteps);
+
+  container.innerHTML = `
+    <div class="section-head">
+      <h1>Guías de estudio OAuth 2.0</h1>
+      <p class="muted">Referencia técnica completa, diagramas de secuencia y ejemplos reproducibles para cada flujo.</p>
+    </div>
+
+    <div class="guides-layout">
+      <aside class="guide-sidebar">${sidebarHtml}</aside>
+
+      <article class="card">
+        <div class="card-head">
+          <div>
+            <h2>${escapeHtml(g.title)}</h2>
+          </div>
+          <span class="badge ${g.badge.cls}">${escapeHtml(g.badge.text)}</span>
+        </div>
+
+        <section>
+          <h3>1. Resumen técnico + Analogía</h3>
+          <p style="margin:0;font-size:0.92rem">${escapeHtml(g.summary)}</p>
+        </section>
+
+        <section class="guide-section">
+          <h3>2. Fundamentos clave</h3>
+          <ul class="clean-list">${g.fundamentals.map((f) => `<li>${escapeHtml(f)}</li>`).join("")}</ul>
+        </section>
+
+        <section class="guide-section">
+          <h3>3. Diagrama de comunicación / secuencia</h3>
+          ${svgDiagram}
+        </section>
+
+        <section class="guide-section">
+          <h3>4. Parámetros del entorno</h3>
+          <table class="data-table">
+            <thead><tr><th>Parámetro</th><th>Valor</th></tr></thead>
+            <tbody>${envRows}</tbody>
+          </table>
+        </section>
+
+        <section class="guide-section">
+          <h3>5. Procedimiento paso a paso (cURL / Postman / Python)</h3>
+          <div class="field-group" style="margin-top:0">
+            <div class="field-head"><span class="sub-label" style="margin:0">cURL</span><button class="btn-copy" type="button" onclick='copyText(${JSON.stringify(g.curl)}, this)'>Copiar</button></div>
+            <pre>${escapeHtml(g.curl)}</pre>
+          </div>
+          <div class="field-group">
+            <div class="field-head"><span class="sub-label" style="margin:0">Postman (backend_local/)</span><button class="btn-copy" type="button" onclick='copyText(${JSON.stringify(g.postman)}, this)'>Copiar</button></div>
+            <pre>${escapeHtml(g.postman)}</pre>
+          </div>
+          <div class="field-group">
+            <div class="field-head"><span class="sub-label" style="margin:0">Python (requests)</span><button class="btn-copy" type="button" onclick='copyText(${JSON.stringify(g.python)}, this)'>Copiar</button></div>
+            <pre>${escapeHtml(g.python)}</pre>
+          </div>
+        </section>
+
+        <section class="guide-section">
+          <h3>6. Checklist de DevTools / Inspección</h3>
+          <ul class="clean-list">${g.devtools.map((d) => `<li>${escapeHtml(d)}</li>`).join("")}</ul>
+        </section>
+
+        <section class="guide-section">
+          <h3>7. Retos de seguridad y errores comunes</h3>
+          <ul class="clean-list">${g.pitfalls.map((p) => `<li>${escapeHtml(p)}</li>`).join("")}</ul>
+        </section>
+
+        <section class="guide-section">
+          <h3>8. Recursos oficiales</h3>
+          <div class="inline-row" style="margin-bottom:0">
+            ${g.resources.map(([label, url]) => `<a class="btn btn-secondary btn-sm" href="${escapeHtml(url)}" target="_blank" rel="noopener">${escapeHtml(label)} ↗</a>`).join("")}
+          </div>
+        </section>
+      </article>
+    </div>
+  `;
 }
 
 /* ---------- Helper de barra URL + Drawer discreto de Pistas (oculto por defecto) ---------- */

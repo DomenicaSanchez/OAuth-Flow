@@ -16,6 +16,7 @@
 
       <nav class="nav-tabs" aria-label="Navegación principal">
         <a class="nav-tab active" href="../" data-tab="labs" data-nav-route="">Labs</a>
+        <a class="nav-tab" href="../guias/" data-tab="guides" data-nav-route="guias">Guías</a>
         <a class="nav-tab" href="../herramientas/" data-tab="tools" data-nav-route="herramientas">Herramientas</a>
       </nav>
 
@@ -41,6 +42,22 @@
             <p class="muted">Selecciona un flujo para practicar paso a paso en el navegador.</p>
           </div>
         </div>
+
+        <details class="lab-accordion" style="margin-top:0;margin-bottom:1.25rem">
+          <summary>¿Cómo empiezo? (Guía rápida en 5 pasos)</summary>
+          <div class="accordion-body">
+            <ol class="clean-list">
+              <li><strong>Configura tu estudiante:</strong> pulsa el botón <em>Configurar estudiante</em> arriba, ingresa tu correo institucional (<code>@epn.edu.ec</code>) y tu código único. Tu contraseña se calcula con <code>SHA256("DEVSECGR2SW" + email + codigo_unico)</code> (puedes usar <strong>Herramientas → Calculadora SHA-256</strong>).</li>
+              <li><strong>Elige un Lab:</strong> empieza por <strong>Authorization Code + PKCE</strong>.</li>
+              <li><strong>Lee lo que pide el paso actual:</strong> el laboratorio <strong>no</strong> rellena los campos por ti. Si necesitas generar un par PKCE o <code>state</code>, ve a <strong>Herramientas</strong> y copia el valor.</li>
+              <li><strong>Copia y pega entre páginas reales:</strong> cuando <code>/authorize</code> te redirija a <code>/callback</code>, lee el <code>?code=...</code> (o <code>#access_token=...</code> en Implicit) de la URL, cópialo y úsalo en <code>/token</code>, <code>/refresh</code> o <code>/api/profile</code> y <code>/api/products</code>.</li>
+              <li><strong>Usa Pistas solo si te trabas:</strong> abre el botón discreto <strong>Pistas</strong> (<em>Pista 1 → Pista 2 → Ver solución</em>) o consulta la pestaña <strong>Guías</strong> para ver el diagrama de comunicación completo.</li>
+            </ol>
+            <div class="modal-meta" style="margin-top:0.85rem;margin-bottom:0">
+              <strong>GitHub Pages vs Postman / curl reales:</strong> en GitHub Pages todo funciona simulado en el navegador; para enviar peticiones <code>POST</code> reales desde Postman o <code>curl</code>, levanta <code>backend_local/</code> en <code>127.0.0.1:8000</code> y <code>:8001</code>.
+            </div>
+          </div>
+        </details>
 
         <div class="lab-grid">
           <article class="lab-card" data-lab="lab2">
@@ -109,8 +126,11 @@
       <div id="lab-detail-view" class="hidden"></div>
     </section>
 
-    <!-- VISTA DE ENDPOINT SEPARADO (Hash Routing: #/authorize, #/callback, #/token, etc.) -->
+    <!-- VISTA DE ENDPOINT SEPARADO -->
     <section id="tab-endpoint" class="tab-panel"></section>
+
+    <!-- PESTAÑA: GUÍAS -->
+    <section id="tab-guides" class="tab-panel"></section>
 
     <!-- PESTAÑA 2: HERRAMIENTAS (una a la vez) -->
     <section id="tab-tools" class="tab-panel">
@@ -338,6 +358,7 @@
   </div>
 
   <script src="../mock_servers.js"></script>
+  <script src="../guides.js"></script>
   <script src="../app.js"></script>
 </body>
 </html>

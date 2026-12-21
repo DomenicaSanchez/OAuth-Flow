@@ -14,6 +14,8 @@
         "/token",
         "/refresh",
         "/device",
+        "/guias",
+        "/guides",
         "/herramientas",
         "/tools",
         "/labs"
@@ -42,7 +44,7 @@
       }
 
       var targetRoute = matched && matched !== "/labs"
-        ? (matched === "/tools" ? "herramientas/" : matched.replace(/^\//, "") + "/")
+        ? (matched === "/tools" ? "herramientas/" : matched === "/guides" ? "guias/" : matched.replace(/^\//, "") + "/")
         : "";
 
       var targetUrl = base + targetRoute + window.location.search + window.location.hash;
