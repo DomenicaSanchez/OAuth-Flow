@@ -370,7 +370,7 @@
     Simulación estática en navegador (compatible con GitHub Pages). Para enviar peticiones <code>POST</code> reales desde <code>curl</code> o Postman, ejecuta el servidor en <code>backend_local/</code>.
   </footer>
 
-  <!-- Modal reutilizable (Estudiante /authorize /device) -->
+  <!-- Modal reutilizable (Estudiante /authorize /device /misión) -->
   <div id="oauth-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
     <div class="modal-card">
       <div class="modal-head">
@@ -379,6 +379,17 @@
       </div>
       <div id="modal-body"></div>
     </div>
+  </div>
+
+  <!-- Drawer lateral derecho para Ver guía (sin perder estado del formulario) -->
+  <div id="guide-drawer-backdrop" class="drawer-backdrop hidden" role="dialog" aria-modal="true">
+    <aside class="side-drawer">
+      <div class="side-drawer-head">
+        <h3 id="guide-drawer-title">Guía del flujo</h3>
+        <button id="guide-drawer-close" class="btn btn-secondary btn-sm" type="button" aria-label="Cerrar guía">✕</button>
+      </div>
+      <div id="guide-drawer-body" class="side-drawer-body"></div>
+    </aside>
   </div>
 
   <script src="../mock_servers.js"></script>

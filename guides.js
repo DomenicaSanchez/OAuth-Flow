@@ -4,13 +4,14 @@
  * Guías de estudio completas para los 6 flujos OAuth 2.0 (100% offline, SVG nativo).
  */
 (function (global) {
-  function buildSequenceSvg(actors, steps) {
-    const colW = 180;
-    const padX = 90;
-    const width = Math.max(540, actors.length * colW);
-    const stepH = 44;
-    const topY = 52;
-    const height = topY + steps.length * stepH + 30;
+  function buildSequenceSvg(actors, steps, options = {}) {
+    const { guideId = "", showExpand = true, expanded = false } = options;
+    const colW = 155;
+    const padX = 76;
+    const width = Math.max(480, actors.length * colW);
+    const stepH = 30;
+    const topY = 40;
+    const height = topY + steps.length * stepH + 18;
 
     const actorX = actors.map((_, i) => padX + i * ((width - padX * 2) / Math.max(1, actors.length - 1)));
 
@@ -18,46 +19,54 @@
       .map((name, i) => {
         const x = actorX[i];
         return `
-          <rect x="${x - 62}" y="10" width="124" height="28" rx="6" fill="var(--surface-alt)" stroke="var(--border)" />
-          <text x="${x}" y="28" text-anchor="middle" fill="var(--text)" font-size="11" font-weight="700">${name}</text>
-          <line x1="${x}" y1="38" x2="${x}" y2="${height - 12}" stroke="var(--border)" stroke-dasharray="4 4" />`;
+          <rect x="${x - 56}" y="8" width="112" height="24" rx="5" fill="var(--surface-alt)" stroke="var(--border)" />
+          <text x="${x}" y="24" text-anchor="middle" fill="var(--text)" font-size="10" font-weight="700">${name}</text>
+          <line x1="${x}" y1="32" x2="${x}" y2="${height - 8}" stroke="var(--border)" stroke-dasharray="3 3" />`;
       })
       .join("");
 
     const arrows = steps
       .map((s, idx) => {
-        const y = topY + idx * stepH + 18;
+        const y = topY + idx * stepH + 15;
         const x1 = actorX[s.from];
         const x2 = actorX[s.to];
         const isRes = s.channel === "res";
         const isFront = s.channel === "front";
         const color = isRes ? "var(--green)" : isFront ? "var(--amber)" : "var(--accent)";
-        const dash = isRes ? 'stroke-dasharray="5 3"' : "";
+        const dash = isRes ? 'stroke-dasharray="4 3"' : "";
         const dir = x2 >= x1 ? 1 : -1;
         const labelX = (x1 + x2) / 2;
         const tag = isFront ? " [Front]" : s.channel === "back" ? " [Back]" : "";
 
         if (x1 === x2) {
           return `
-            <text x="${x1}" y="${y - 4}" text-anchor="middle" fill="${color}" font-size="11" font-weight="600">${idx + 1}. ${s.label}</text>`;
+            <text x="${x1}" y="${y - 3}" text-anchor="middle" fill="${color}" font-size="9.5" font-weight="600">${idx + 1}. ${s.label}</text>`;
         }
         return `
-          <line x1="${x1}" y1="${y}" x2="${x2 - dir * 6}" y2="${y}" stroke="${color}" stroke-width="1.8" ${dash} />
-          <polygon points="${x2},${y} ${x2 - dir * 8},${y - 4} ${x2 - dir * 8},${y + 4}" fill="${color}" />
-          <text x="${labelX}" y="${y - 6}" text-anchor="middle" fill="var(--text)" font-size="10.5" font-weight="600">${idx + 1}. ${s.label}${tag}</text>`;
+          <line x1="${x1}" y1="${y}" x2="${x2 - dir * 5}" y2="${y}" stroke="${color}" stroke-width="1.5" ${dash} />
+          <polygon points="${x2},${y} ${x2 - dir * 7},${y - 3.5} ${x2 - dir * 7},${y + 3.5}" fill="${color}" />
+          <text x="${labelX}" y="${y - 5}" text-anchor="middle" fill="var(--text)" font-size="9.5" font-weight="600">${idx + 1}. ${s.label}${tag}</text>`;
       })
       .join("");
 
+    const expandBtn =
+      showExpand && guideId
+        ? `<button class="btn-copy" type="button" onclick="openExpandedDiagram('${guideId}')">Ampliar diagrama</button>`
+        : "";
+
     return `
-      <div class="svg-wrap">
+      <div class="svg-wrap ${expanded ? "svg-wrap-expanded" : ""}">
         <svg viewBox="0 0 ${width} ${height}" width="100%" role="img" aria-label="Diagrama de secuencia OAuth 2.0">
           ${lifelines}
           ${arrows}
         </svg>
         <div class="svg-legend">
-          <span class="legend-item"><span class="dot dot-front"></span>Front-channel (Navegador / 302)</span>
-          <span class="legend-item"><span class="dot dot-back"></span>Back-channel (POST directo)</span>
-          <span class="legend-item"><span class="dot dot-res"></span>Respuesta</span>
+          <div class="svg-legend-items">
+            <span class="legend-item"><span class="dot dot-front"></span>Front-channel</span>
+            <span class="legend-item"><span class="dot dot-back"></span>Back-channel</span>
+            <span class="legend-item"><span class="dot dot-res"></span>Respuesta</span>
+          </div>
+          ${expandBtn}
         </div>
       </div>`;
   }

@@ -583,7 +583,19 @@ window.openMissionModal = function (labId) {
   );
 };
 
-window.openGuideModal = function (labId) {
+window.openExpandedDiagram = function (guideId) {
+  if (!window.OAuthGuides) return;
+  const g = window.OAuthGuides.GUIDES[guideId];
+  if (!g) return;
+  const svg = window.OAuthGuides.buildSequenceSvg(g.actors, g.seqSteps, { guideId: g.id, showExpand: false, expanded: true });
+  openOAuthModal(`Diagrama — ${g.title}`, svg, true);
+};
+
+window.closeGuideDrawer = function () {
+  document.getElementById("guide-drawer-backdrop")?.classList.add("hidden");
+};
+
+window.openGuideDrawer = function (labId) {
   if (!window.OAuthGuides) return;
   const guideId = LAB_TO_GUIDE_MAP[labId] || "pkce";
   const g = window.OAuthGuides.GUIDES[guideId];
@@ -592,36 +604,34 @@ window.openGuideModal = function (labId) {
   const envRows = g.envTable
     .map(([k, v]) => `<tr><td><code>${escapeHtml(k)}</code></td><td class="val-cell">${escapeHtml(v)}</td></tr>`)
     .join("");
-  const svgDiagram = window.OAuthGuides.buildSequenceSvg(g.actors, g.seqSteps);
+  const svgDiagram = window.OAuthGuides.buildSequenceSvg(g.actors, g.seqSteps, { guideId: g.id, showExpand: true });
 
-  openOAuthModal(
-    `Guía — ${g.title}`,
-    `
-      <p style="font-size:0.88rem;margin-top:0">${escapeHtml(g.summary)}</p>
-      <h4 class="sub-label">Diagrama de secuencia</h4>
-      ${svgDiagram}
-      <h4 class="sub-label" style="margin-top:1rem">Parámetros clave</h4>
-      <table class="data-table"><tbody>${envRows}</tbody></table>
-      <div class="field-group">
-        <div class="field-head"><span class="sub-label" style="margin:0">cURL</span><button class="btn-copy" type="button" onclick='copyText(${JSON.stringify(g.curl)}, this)'>Copiar</button></div>
-        <pre>${escapeHtml(g.curl)}</pre>
-      </div>
-      <div class="field-group">
-        <div class="field-head"><span class="sub-label" style="margin:0">Postman (backend_local/)</span><button class="btn-copy" type="button" onclick='copyText(${JSON.stringify(g.postman)}, this)'>Copiar</button></div>
-        <pre>${escapeHtml(g.postman)}</pre>
-      </div>
-      <div class="field-group">
-        <div class="field-head"><span class="sub-label" style="margin:0">Python (requests)</span><button class="btn-copy" type="button" onclick='copyText(${JSON.stringify(g.python)}, this)'>Copiar</button></div>
-        <pre>${escapeHtml(g.python)}</pre>
-      </div>
-      <h4 class="sub-label" style="margin-top:1rem">Errores comunes</h4>
-      <ul class="clean-list">${g.pitfalls.map((p) => `<li>${escapeHtml(p)}</li>`).join("")}</ul>
-      <div class="inline-row" style="margin-top:1rem;margin-bottom:0">
-        <a class="btn btn-secondary btn-sm" href="${escapeHtml(appUrl("guias"))}" onclick="closeOAuthModal()">Abrir en pestaña Guías ↗</a>
-      </div>
-    `,
-    true
-  );
+  document.getElementById("guide-drawer-title").textContent = g.title;
+  document.getElementById("guide-drawer-body").innerHTML = `
+    <p style="font-size:0.86rem;margin-top:0">${escapeHtml(g.summary)}</p>
+    <h4 class="sub-label">Diagrama de secuencia</h4>
+    ${svgDiagram}
+    <h4 class="sub-label" style="margin-top:1rem">Parámetros clave</h4>
+    <table class="data-table"><tbody>${envRows}</tbody></table>
+    <div class="field-group">
+      <div class="field-head"><span class="sub-label" style="margin:0">cURL</span><button class="btn-copy" type="button" onclick='copyText(${JSON.stringify(g.curl)}, this)'>Copiar</button></div>
+      <pre>${escapeHtml(g.curl)}</pre>
+    </div>
+    <div class="field-group">
+      <div class="field-head"><span class="sub-label" style="margin:0">Postman (backend_local/)</span><button class="btn-copy" type="button" onclick='copyText(${JSON.stringify(g.postman)}, this)'>Copiar</button></div>
+      <pre>${escapeHtml(g.postman)}</pre>
+    </div>
+    <h4 class="sub-label" style="margin-top:1rem">Errores comunes</h4>
+    <ul class="clean-list">${g.pitfalls.map((p) => `<li>${escapeHtml(p)}</li>`).join("")}</ul>
+    <div class="inline-row" style="margin-top:1rem;margin-bottom:0">
+      <a class="btn btn-secondary btn-sm" href="${escapeHtml(appUrl("guias"))}" onclick="closeGuideDrawer()">Abrir en pestaña Guías ↗</a>
+    </div>
+  `;
+  document.getElementById("guide-drawer-backdrop")?.classList.remove("hidden");
+};
+
+window.openGuideModal = function (labId) {
+  window.openGuideDrawer(labId);
 };
 
 /* ---------- Enrutador real ---------- */
@@ -715,7 +725,7 @@ function renderGuidesPage() {
     .map(([k, v]) => `<tr><td><code>${escapeHtml(k)}</code></td><td class="val-cell">${escapeHtml(v)}</td></tr>`)
     .join("");
 
-  const svgDiagram = buildSequenceSvg(g.actors, g.seqSteps);
+  const svgDiagram = buildSequenceSvg(g.actors, g.seqSteps, { guideId: g.id, showExpand: true });
 
   container.innerHTML = `
     <div class="section-head">
@@ -1951,9 +1961,16 @@ function renderLabDetail() {
   const sHintLvl = appState.stepHints[sHintKey] || 0;
   const pmStr = JSON.stringify(currentStep.postman, null, 2);
 
+  const goalText = currentStep.goal || `Completa este paso (${currentStep.title}) para avanzar en el flujo.`;
+  const stepBanner = `
+    <div class="step-goal-banner">
+      <p class="step-goal-text"><strong>Paso ${currentStep.num}:</strong> ${escapeHtml(goalText)}</p>
+      <button class="btn btn-secondary btn-sm" type="button" onclick="openGuideDrawer('${labId}')">Ver guía</button>
+    </div>`;
+
   const mainPanel = currentStep.unlocked
-    ? currentStep.renderAction()
-    : `<div class="modal-alert modal-alert-err">🔒 Paso bloqueado. Resuelve primero el paso anterior para desbloquearlo.</div>`;
+    ? `${stepBanner}${currentStep.renderAction()}`
+    : `${stepBanner}<div class="modal-alert modal-alert-err">🔒 Paso bloqueado. Resuelve primero el paso anterior para desbloquearlo.</div>`;
 
   let hintsContent = "";
   if (appState.labHintsOpen) {
@@ -2314,6 +2331,17 @@ document.addEventListener("DOMContentLoaded", () => {
   });
   document.getElementById("btn-dl-postman-env")?.addEventListener("click", () => {
     downloadJsonFile("oauth_lab.postman_environment.json", buildPostmanEnvironment());
+  });
+
+  document.getElementById("guide-drawer-close")?.addEventListener("click", closeGuideDrawer);
+  document.getElementById("guide-drawer-backdrop")?.addEventListener("click", (e) => {
+    if (e.target.id === "guide-drawer-backdrop") closeGuideDrawer();
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      closeGuideDrawer();
+      closeOAuthModal();
+    }
   });
 
   loadStudentFromStorage();
