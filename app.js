@@ -464,6 +464,7 @@ function getStudent() {
     return {
       email: appState.student.email,
       username: appState.student.username || "",
+      codigo_unico: "",
       passwordHash: appState.student.passwordHash || "",
       password_hash: appState.student.passwordHash || "",
       registered: Boolean(appState.student.registered),
@@ -477,6 +478,7 @@ function getStudent() {
         return {
           email: parsed.email,
           username: parsed.username || parsed.email.split("@")[0] || "",
+          codigo_unico: "",
           passwordHash: parsed.passwordHash || "",
           password_hash: parsed.passwordHash || "",
           registered: true,
@@ -486,7 +488,7 @@ function getStudent() {
   } catch {
     // Ignorar
   }
-  return { email: "", username: "", passwordHash: "", password_hash: "", registered: false };
+  return { email: "", username: "", codigo_unico: "", passwordHash: "", password_hash: "", registered: false };
 }
 
 window.openStudentModal = function () {
@@ -3153,8 +3155,8 @@ function ensureInstructionsModal() {
         <button id="instructions-modal-close" class="btn btn-secondary btn-sm" type="button" data-action="close-instructions" aria-label="Cerrar instrucciones">✕</button>
       </div>
       <div id="instructions-modal-body"></div>
-      <div class="inline-row" style="margin-top:1rem;margin-bottom:0;justify-content:flex-end">
-        <button class="btn btn-primary btn-sm" type="button" data-action="close-instructions">Cerrar</button>
+      <div class="inst-footer">
+        <button class="btn btn-primary btn-sm" type="button" data-action="close-instructions">Entendido</button>
       </div>
     </div>
   `;
@@ -3180,10 +3182,18 @@ function openInstructionsModal(key) {
     const info = TOOL_INSTRUCTIONS[normalizedKey];
     titleEl.textContent = info.title;
     bodyEl.innerHTML = `
-      <div class="modal-meta" style="margin-top:0"><strong>¿Para qué sirve?</strong><br>${escapeHtml(info.purpose)}</div>
-      <h4 class="sub-label">Cómo usarla paso a paso</h4>
-      <ul class="clean-list" style="margin-bottom:0.85rem">${info.steps.map((s) => `<li>${escapeHtml(s)}</li>`).join("")}</ul>
-      <div class="modal-meta" style="margin-bottom:0"><strong>¿Cuándo usarla en los labs?</strong><br>${escapeHtml(info.whenToUse)}</div>
+      <div class="inst-callout">
+        <span class="inst-label">Para qué sirve</span>
+        <p>${escapeHtml(info.purpose)}</p>
+      </div>
+      <div class="inst-block">
+        <span class="inst-label">Cómo usarla paso a paso</span>
+        <ol class="inst-steps">${info.steps.map((s) => `<li>${escapeHtml(s)}</li>`).join("")}</ol>
+      </div>
+      <div class="inst-when">
+        <span class="inst-label">Cuándo usarla en los labs</span>
+        <p>${escapeHtml(info.whenToUse)}</p>
+      </div>
     `;
   } else if (LAB_MISSIONS[key] && LAB_DEFS[key]) {
     const m = LAB_MISSIONS[key];
@@ -3191,13 +3201,20 @@ function openInstructionsModal(key) {
     const st = appState.labs[key] || {};
     titleEl.textContent = `Instrucciones · ${def.title}`;
     bodyEl.innerHTML = `
-      <div class="modal-meta" style="margin-top:0"><strong>Objetivo:</strong><br>${escapeHtml(m.goal)}</div>
-      <div class="modal-meta"><strong>Antes de empezar:</strong><br>${escapeHtml(m.prereqs)}</div>
-      <h4 class="sub-label">Pasos del reto</h4>
-      <ul class="mission-checklist" style="margin-bottom:0.85rem">${m.checklist
-        .map((item) => `<li class="${st[item.key] ? "is-done" : ""}"><span>${st[item.key] ? "✓" : "○"}</span><span>${escapeHtml(item.label)}</span></li>`)
-        .join("")}</ul>
-      <div class="modal-meta" style="margin-bottom:0"><strong>Condición de éxito:</strong> ${escapeHtml(m.success)}</div>
+      <div class="inst-callout">
+        <span class="inst-label">Objetivo</span>
+        <p>${escapeHtml(m.goal)}</p>
+      </div>
+      <div class="inst-block">
+        <span class="inst-label">Pasos del reto</span>
+        <ol class="inst-steps">${m.checklist
+          .map((item) => `<li class="${st[item.key] ? "is-done" : ""}">${st[item.key] ? "✓ " : ""}${escapeHtml(item.label)}</li>`)
+          .join("")}</ol>
+      </div>
+      <div class="inst-when">
+        <span class="inst-label">Condición de éxito</span>
+        <p>${escapeHtml(m.success)}</p>
+      </div>
     `;
   } else {
     titleEl.textContent = "Instrucciones";
@@ -3245,7 +3262,16 @@ function setupGlobalDelegatedEvents() {
 
   document.addEventListener("click", (e) => {
     try {
-    if (e.target.id === "instructions-modal") {
+    if (
+      e.target.closest("#guide-drawer-close") ||
+      e.target.id === "guide-drawer-backdrop" ||
+      e.target.closest('[data-action="close-drawer"]')
+    ) {
+      closeGuideDrawer();
+      return;
+    }
+
+    if (e.target.id === "instructions-modal" || e.target.closest('[data-action="close-instructions"]')) {
       closeInstructionsModal();
       return;
     }
@@ -3317,7 +3343,11 @@ function setupGlobalDelegatedEvents() {
   if (centerOsBtn) {
     document.querySelectorAll("[data-center-os]").forEach((b) => b.classList.toggle("active", b === centerOsBtn));
     appState.centerOs = centerOsBtn.dataset.centerOs;
-    renderAutoTestScript(document.getElementById("auto-script-flow")?.value || "pkce", appState.centerOs);
+    try {
+      renderAutoTestScript(document.getElementById("auto-script-flow")?.value || "pkce", appState.centerOs);
+    } catch (err) {
+      console.error("Error en renderAutoTestScript:", err);
+    }
     return;
   }
 
