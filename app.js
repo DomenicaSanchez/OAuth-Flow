@@ -2491,61 +2491,236 @@ print("code_verifier="+v); print("code_challenge="+c)'`;
   }
 }
 
-function renderBackendStartCmd(os = "linux") {
-  const out = document.getElementById("backend-start-out");
-  if (!out) return;
-  if (os === "win") {
-    out.textContent = `cd backend_local
-python -m venv .venv
-.\\.venv\\Scripts\\Activate.ps1
-pip install -r requirements.txt
+const DL_STORE = {};
+let DL_SEQ = 0;
 
-# Terminal 1 (Authorization Server):
-uvicorn auth_server:app --host 127.0.0.1 --port 8000 --reload
-
-# Terminal 2 (Resource Server):
-uvicorn resource_server:app --host 127.0.0.1 --port 8001 --reload`;
-  } else {
-    out.textContent = `cd backend_local
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-
-# Terminal 1 (Authorization Server):
-uvicorn auth_server:app --host 127.0.0.1 --port 8000 --reload
-
-# Terminal 2 (Resource Server):
-uvicorn resource_server:app --host 127.0.0.1 --port 8001 --reload`;
+function downloadScriptFile(filename, content, btnEl = null, crlf = false) {
+  const normalized = crlf
+    ? String(content).replace(/\r\n/g, "\n").replace(/\n/g, "\r\n")
+    : String(content).replace(/\r\n/g, "\n");
+  const blob = new Blob([normalized], { type: "text/plain;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  if (btnEl) {
+    const prev = btnEl.textContent;
+    btnEl.textContent = "Descargado ✓";
+    setTimeout(() => {
+      btnEl.textContent = prev;
+    }, 1500);
   }
 }
 
-function renderAutoTestScript(flow = "pkce", lang = "python") {
+function registerDownload(filename, content, crlf = false) {
+  const id = `dl${++DL_SEQ}`;
+  DL_STORE[id] = { filename, content, crlf };
+  return `data-action="download-store" data-dl-id="${id}"`;
+}
+
+function getPkceScript(ext = "sh") {
+  if (ext === "ps1") {
+    return `$bytes = New-Object byte[] 32
+[Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
+$verifier = ([Convert]::ToBase64String($bytes) -replace '\\+','-' -replace '/','_' -replace '=','')
+$hash = [Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::ASCII.GetBytes($verifier))
+$challenge = ([Convert]::ToBase64String($hash) -replace '\\+','-' -replace '/','_' -replace '=','')
+$stateBytes = New-Object byte[] 16
+[Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($stateBytes)
+$state = ([Convert]::ToBase64String($stateBytes) -replace '\\+','-' -replace '/','_' -replace '=','')
+Write-Host "code_verifier=$verifier"
+Write-Host "code_challenge=$challenge"
+Write-Host "state=$state"
+`;
+  }
+  if (ext === "py") {
+    return `#!/usr/bin/env python3
+import secrets, hashlib, base64
+
+verifier = base64.urlsafe_b64encode(secrets.token_bytes(32)).decode().rstrip("=")
+challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
+state = base64.urlsafe_b64encode(secrets.token_bytes(16)).decode().rstrip("=")
+print("code_verifier=" + verifier)
+print("code_challenge=" + challenge)
+print("state=" + state)
+`;
+  }
+  return `#!/usr/bin/env bash
+set -euo pipefail
+python3 - <<'EOF'
+import secrets, hashlib, base64
+verifier = base64.urlsafe_b64encode(secrets.token_bytes(32)).decode().rstrip("=")
+challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
+state = base64.urlsafe_b64encode(secrets.token_bytes(16)).decode().rstrip("=")
+print("code_verifier=" + verifier)
+print("code_challenge=" + challenge)
+print("state=" + state)
+EOF
+`;
+}
+
+function getShaScript(ext = "sh") {
+  if (ext === "ps1") {
+    return `$email = Read-Host "Correo institucional"
+$codigo = Read-Host "Codigo unico"
+$raw = "DEVSECGR2SW$email$codigo"
+$hash = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes($raw))).Replace('-','').ToLower()
+Write-Host "SHA-256: $hash"
+`;
+  }
+  if (ext === "py") {
+    return `#!/usr/bin/env python3
+import hashlib
+
+email = input("Correo institucional: ").strip()
+codigo = input("Codigo unico: ").strip()
+raw = f"DEVSECGR2SW{email}{codigo}".encode("utf-8")
+print("SHA-256:", hashlib.sha256(raw).hexdigest())
+`;
+  }
+  return `#!/usr/bin/env bash
+read -r -p "Correo institucional: " EMAIL
+read -r -s -p "Codigo unico: " CODIGO
+echo ""
+printf '%s' "DEVSECGR2SW\${EMAIL}\${CODIGO}" | sha256sum | awk '{print $1}'
+`;
+}
+
+function getBackendStartScript(ext = "sh") {
+  if (ext === "ps1") {
+    return `$ErrorActionPreference = "Stop"
+Set-Location backend_local
+if (!(Test-Path .venv)) { python -m venv .venv }
+& .\\.venv\\Scripts\\Activate.ps1
+pip install -r requirements.txt
+Start-Process powershell -ArgumentList "-NoExit", "-Command", "cd '$PWD'; .\\.venv\\Scripts\\Activate.ps1; uvicorn auth_server:app --host 127.0.0.1 --port 8000 --reload"
+Start-Process powershell -ArgumentList "-NoExit", "-Command", "cd '$PWD'; .\\.venv\\Scripts\\Activate.ps1; uvicorn resource_server:app --host 127.0.0.1 --port 8001 --reload"
+`;
+  }
+  return `#!/usr/bin/env bash
+set -euo pipefail
+cd backend_local
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+uvicorn auth_server:app --host 127.0.0.1 --port 8000 --reload &
+uvicorn resource_server:app --host 127.0.0.1 --port 8001 --reload &
+wait
+`;
+}
+
+function getScriptEnvUrls() {
+  const isCustom = builderState.env === "custom";
+  const authBase = isCustom ? (cleanBaseUrl(builderState.customAuth) || "http://172.29.81.80:8000") : "http://127.0.0.1:8000";
+  const resBase = isCustom ? (cleanBaseUrl(builderState.customRes) || "http://172.29.81.80:8001") : "http://127.0.0.1:8001";
+  const redir = isCustom ? ((builderState.customRedir || "").trim() || `${authBase}/callback`) : "http://127.0.0.1:8000/callback";
+  return { authBase, resBase, redir };
+}
+
+function compareJwtTokens() {
+  const aRaw = (document.getElementById("jwt-cmp-a")?.value || "").trim();
+  const bRaw = (document.getElementById("jwt-cmp-b")?.value || "").trim();
+  const out = document.getElementById("jwt-cmp-out");
+  if (!out) return;
+  if (!aRaw || !bRaw) {
+    out.innerHTML = '<span class="badge">Pega ambos JWT para comparar</span>';
+    return;
+  }
+  try {
+    const pA = decodeJwtPart(aRaw.split(".")[1]);
+    const pB = decodeJwtPart(bRaw.split(".")[1]);
+    const fields = ["jti", "sub", "client_id", "scope", "iat", "exp", "token_type"];
+    const rows = fields.map((f) => {
+      const vA = pA[f] !== undefined ? String(pA[f]) : "—";
+      const vB = pB[f] !== undefined ? String(pB[f]) : "—";
+      const changed = vA !== vB;
+      return `<tr><td><code>${f}</code></td><td class="val-cell">${escapeHtml(vA)}</td><td class="val-cell">${escapeHtml(vB)}</td><td><span class="badge ${changed ? "badge-green" : "badge-blue"}">${changed ? "Cambió ✓" : "Igual"}</span></td></tr>`;
+    }).join("");
+    out.innerHTML = `<div style="overflow-x:auto"><table class="data-table"><thead><tr><th>Campo</th><th>JWT #1</th><th>JWT #2</th><th>Estado</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+  } catch (err) {
+    out.innerHTML = `<div class="modal-alert modal-alert-err">No se pudieron decodificar ambos JWT: ${escapeHtml(err.message)}</div>`;
+  }
+}
+
+function parseCallbackUrl() {
+  const raw = (document.getElementById("cb-parse-in")?.value || "").trim();
+  const out = document.getElementById("cb-parse-out");
+  if (!out) return;
+  if (!raw) {
+    out.innerHTML = '<span class="muted text-xs">Esperando URL de callback...</span>';
+    return;
+  }
+  try {
+    const u = raw.startsWith("http") ? new URL(raw) : new URL(raw, window.location.origin);
+    const qParams = Array.from(u.searchParams.entries()).map(([k, v]) => ({ src: "Query (?)", k, v }));
+    const fRaw = (u.hash || "").replace(/^#/, "");
+    const fParams = fRaw ? Array.from(new URLSearchParams(fRaw).entries()).map(([k, v]) => ({ src: "Fragmento (#)", k, v })) : [];
+    const all = [...qParams, ...fParams];
+    if (!all.length) {
+      out.innerHTML = '<span class="badge badge-amber">No se detectaron parámetros en ?query ni en #fragmento</span>';
+      return;
+    }
+    const rows = all.map((p) => `
+      <tr>
+        <td><span class="badge ${p.src.startsWith("Frag") ? "badge-red" : "badge-blue"}">${p.src}</span></td>
+        <td><code>${escapeHtml(p.k)}</code></td>
+        <td class="val-cell">${escapeHtml(p.v)}</td>
+        <td><button class="btn-copy" type="button" ${registerCopy(p.v)}>Copiar</button></td>
+      </tr>`).join("");
+    out.innerHTML = `<div style="overflow-x:auto"><table class="data-table"><thead><tr><th>Origen</th><th>Parámetro</th><th>Valor</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`;
+  } catch (err) {
+    out.innerHTML = `<div class="modal-alert modal-alert-err">URL inválida: ${escapeHtml(err.message)}</div>`;
+  }
+}
+
+function renderAutoTestScript(flow = "pkce", lang = "py") {
   const out = document.getElementById("auto-script-out");
   if (!out) return;
+  const { authBase, resBase, redir } = getScriptEnvUrls();
   const stu = getStudent();
   const u = stu.username || "USUARIO";
   const p = stu.passwordHash || "SHA256_PASSWORD";
-  if (lang === "python") {
+  if (lang === "py" || lang === "python") {
     if (flow === "m2m") {
-      out.textContent = `import requests
+      out.textContent = `#!/usr/bin/env python3
+import requests
 
-tok = requests.post("http://127.0.0.1:8000/token", data={
+tok = requests.post("${authBase}/token", data={
     "grant_type": "client_credentials",
     "client_id": "lab-m2m-client",
     "client_secret": "lab-m2m-secret",
     "scope": "products:read",
 }).json()
 print("Token:", tok)
-r = requests.get("http://127.0.0.1:8001/api/products", headers={"Authorization": f"Bearer {tok['access_token']}"})
+r = requests.get("${resBase}/api/products", headers={"Authorization": f"Bearer {tok['access_token']}"})
 print("Products:", r.status_code, r.json())`;
-    } else if (flow === "device") {
-      out.textContent = `import time, requests
+    } else if (flow === "ropc") {
+      out.textContent = `#!/usr/bin/env python3
+import requests
 
-dc = requests.post("http://127.0.0.1:8000/device/code", data={"client_id": "lab-device-client", "scope": "profile:read products:read"}).json()
-print("Abre http://127.0.0.1:8000/device e ingresa user_code:", dc["user_code"])
+tok = requests.post("${authBase}/token", data={
+    "grant_type": "password",
+    "client_id": "lab-ropc-client",
+    "username": "${u}",
+    "password": "${p}",
+    "scope": "profile:read products:read",
+}).json()
+print("Token:", tok)
+r = requests.get("${resBase}/api/profile", headers={"Authorization": f"Bearer {tok['access_token']}"})
+print("Profile:", r.status_code, r.json())`;
+    } else if (flow === "device") {
+      out.textContent = `#!/usr/bin/env python3
+import time, requests
+
+dc = requests.post("${authBase}/device/code", data={"client_id": "lab-device-client", "scope": "profile:read products:read"}).json()
+print("Abre ${authBase}/device e ingresa user_code:", dc["user_code"])
 while True:
     time.sleep(dc.get("interval", 5))
-    r = requests.post("http://127.0.0.1:8000/token", data={
+    r = requests.post("${authBase}/token", data={
         "grant_type": "urn:ietf:params:oauth:grant-type:device_code",
         "client_id": "lab-device-client",
         "device_code": dc["device_code"],
@@ -2553,84 +2728,96 @@ while True:
     if r.status_code == 200:
         tok = r.json()
         print("Access Token:", tok["access_token"][:30], "...")
-        print(requests.get("http://127.0.0.1:8001/api/profile", headers={"Authorization": f"Bearer {tok['access_token']}"}).json())
+        print(requests.get("${resBase}/api/profile", headers={"Authorization": f"Bearer {tok['access_token']}"}).json())
         break
     print("Estado:", r.json())`;
     } else if (flow === "authcode") {
-      out.textContent = `import requests
+      out.textContent = `#!/usr/bin/env python3
+import requests
 
-# 1) Abre en el navegador: http://127.0.0.1:8000/authorize?response_type=code&client_id=lab-web-client&redirect_uri=http://127.0.0.1:8000/callback&scope=profile:read%20products:read&state=st1
+# 1) Abre en el navegador: ${authBase}/authorize?response_type=code&client_id=lab-web-client&redirect_uri=${encodeURIComponent(redir)}&scope=profile:read%20products:read&state=st1
 code = input("Pega el code de /callback: ").strip()
-tok = requests.post("http://127.0.0.1:8000/token", data={
+tok = requests.post("${authBase}/token", data={
     "grant_type": "authorization_code",
     "client_id": "lab-web-client",
     "client_secret": "lab-web-secret",
     "code": code,
-    "redirect_uri": "http://127.0.0.1:8000/callback",
+    "redirect_uri": "${redir}",
 }).json()
-print("Profile:", requests.get("http://127.0.0.1:8001/api/profile", headers={"Authorization": f"Bearer {tok['access_token']}"}).json())`;
+print("Profile:", requests.get("${resBase}/api/profile", headers={"Authorization": f"Bearer {tok['access_token']}"}).json())`;
     } else {
-      out.textContent = `import secrets, hashlib, base64, urllib.parse, requests
+      out.textContent = `#!/usr/bin/env python3
+import secrets, hashlib, base64, urllib.parse, requests
 
 verifier = base64.urlsafe_b64encode(secrets.token_bytes(32)).decode().rstrip("=")
 challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
 qs = urllib.parse.urlencode({
     "response_type": "code", "client_id": "lab-pkce-client",
-    "redirect_uri": "http://127.0.0.1:8000/callback", "scope": "profile:read products:read",
+    "redirect_uri": "${redir}", "scope": "profile:read products:read",
     "state": "st123", "code_challenge": challenge, "code_challenge_method": "S256",
 })
-print("1) Abre en navegador:\\nhttp://127.0.0.1:8000/authorize?" + qs)
+print("1) Abre en navegador:\\n${authBase}/authorize?" + qs)
 code = input("2) Pega el code de /callback: ").strip()
-tok = requests.post("http://127.0.0.1:8000/token", data={
+tok = requests.post("${authBase}/token", data={
     "grant_type": "authorization_code", "client_id": "lab-pkce-client",
-    "code": code, "redirect_uri": "http://127.0.0.1:8000/callback", "code_verifier": verifier,
+    "code": code, "redirect_uri": "${redir}", "code_verifier": verifier,
 }).json()
-print("3) Profile:", requests.get("http://127.0.0.1:8001/api/profile", headers={"Authorization": f"Bearer {tok['access_token']}"}).json())
-ref = requests.post("http://127.0.0.1:8000/refresh", json={"refresh_token": tok["refresh_token"]}).json()
+print("3) Profile:", requests.get("${resBase}/api/profile", headers={"Authorization": f"Bearer {tok['access_token']}"}).json())
+ref = requests.post("${authBase}/refresh", json={"refresh_token": tok["refresh_token"]}).json()
 print("4) Refresh OK:", list(ref.keys()))`;
     }
-  } else if (lang === "bash") {
+  } else if (lang === "sh" || lang === "bash") {
     if (flow === "m2m") {
       out.textContent = `#!/usr/bin/env bash
-TOKEN=$(curl -s -X POST http://127.0.0.1:8000/token -d "grant_type=client_credentials" -d "client_id=lab-m2m-client" -d "client_secret=lab-m2m-secret" -d "scope=products:read" | python3 -c "import sys,json;print(json.load(sys.stdin)['access_token'])")
-curl -s http://127.0.0.1:8001/api/products -H "Authorization: Bearer $TOKEN"`;
+TOKEN=$(curl -s -X POST "${authBase}/token" -d "grant_type=client_credentials" -d "client_id=lab-m2m-client" -d "client_secret=lab-m2m-secret" -d "scope=products:read" | python3 -c "import sys,json;print(json.load(sys.stdin)['access_token'])")
+curl -s "${resBase}/api/products" -H "Authorization: Bearer $TOKEN"`;
+    } else if (flow === "ropc") {
+      out.textContent = `#!/usr/bin/env bash
+curl -s -X POST "${authBase}/token" \\
+  -d "grant_type=password" -d "client_id=lab-ropc-client" \\
+  -d "username=${u}" -d "password=${p}" -d "scope=profile:read products:read"`;
     } else if (flow === "device") {
       out.textContent = `#!/usr/bin/env bash
-RESP=$(curl -s -X POST http://127.0.0.1:8000/device/code -d "client_id=lab-device-client" -d "scope=profile:read products:read")
+RESP=$(curl -s -X POST "${authBase}/device/code" -d "client_id=lab-device-client" -d "scope=profile:read products:read")
 echo "$RESP"
-read -p "Aprueba user_code en /device y presiona Enter..."
+read -p "Aprueba user_code en ${authBase}/device y presiona Enter..."
 DEVCODE=$(echo "$RESP" | python3 -c "import sys,json;print(json.load(sys.stdin)['device_code'])")
-curl -s -X POST http://127.0.0.1:8000/token -d "grant_type=urn:ietf:params:oauth:grant-type:device_code" -d "client_id=lab-device-client" -d "device_code=$DEVCODE"`;
+curl -s -X POST "${authBase}/token" -d "grant_type=urn:ietf:params:oauth:grant-type:device_code" -d "client_id=lab-device-client" -d "device_code=$DEVCODE"`;
     } else {
       out.textContent = `#!/usr/bin/env bash
-# Abre /authorize en el navegador, inicia sesión (${u}) y copia el code:
+# Abre ${authBase}/authorize en el navegador, inicia sesión (${u}) y copia el code:
 read -p "code: " CODE
-${flow === "pkce" ? 'read -p "code_verifier: " VERIFIER\n' : ""}curl -s -X POST http://127.0.0.1:8000/token \\
+${flow === "pkce" ? 'read -p "code_verifier: " VERIFIER\n' : ""}curl -s -X POST "${authBase}/token" \\
   -d "grant_type=authorization_code" \\
   -d "client_id=${flow === "pkce" ? "lab-pkce-client" : "lab-web-client"}" \\
   ${flow === "pkce" ? '-d "code_verifier=$VERIFIER"' : '-d "client_secret=lab-web-secret"'} \\
-  -d "code=$CODE" -d "redirect_uri=http://127.0.0.1:8000/callback"`;
+  -d "code=$CODE" -d "redirect_uri=${redir}"`;
     }
   } else {
     if (flow === "m2m") {
-      out.textContent = `$tok = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8000/token" -Body @{
+      out.textContent = `$tok = Invoke-RestMethod -Method Post -Uri "${authBase}/token" -Body @{
   grant_type="client_credentials"; client_id="lab-m2m-client"; client_secret="lab-m2m-secret"; scope="products:read"
 }
-Invoke-RestMethod -Uri "http://127.0.0.1:8001/api/products" -Headers @{ Authorization = "Bearer $($tok.access_token)" }`;
+Invoke-RestMethod -Uri "${resBase}/api/products" -Headers @{ Authorization = "Bearer $($tok.access_token)" }`;
+    } else if (flow === "ropc") {
+      out.textContent = `$tok = Invoke-RestMethod -Method Post -Uri "${authBase}/token" -Body @{
+  grant_type="password"; client_id="lab-ropc-client"; username="${u}"; password="${p}"; scope="profile:read products:read"
+}
+Invoke-RestMethod -Uri "${resBase}/api/profile" -Headers @{ Authorization = "Bearer $($tok.access_token)" }`;
     } else if (flow === "device") {
-      out.textContent = `$dc = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8000/device/code" -Body @{ client_id="lab-device-client"; scope="profile:read products:read" }
-Write-Host "Abre http://127.0.0.1:8000/device e ingresa: $($dc.user_code)"
+      out.textContent = `$dc = Invoke-RestMethod -Method Post -Uri "${authBase}/device/code" -Body @{ client_id="lab-device-client"; scope="profile:read products:read" }
+Write-Host "Abre ${authBase}/device e ingresa: $($dc.user_code)"
 Read-Host "Presiona Enter tras aprobar"
-$tok = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8000/token" -Body @{
+$tok = Invoke-RestMethod -Method Post -Uri "${authBase}/token" -Body @{
   grant_type="urn:ietf:params:oauth:grant-type:device_code"; client_id="lab-device-client"; device_code=$dc.device_code
 }
 $tok`;
     } else {
       out.textContent = `$code = Read-Host "Pega el code de /callback"
-${flow === "pkce" ? '$verifier = Read-Host "Pega code_verifier"\n' : ""}$tok = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8000/token" -Body @{
-  grant_type="authorization_code"; client_id="${flow === "pkce" ? "lab-pkce-client" : "lab-web-client"}"; ${flow === "pkce" ? "code_verifier=$verifier" : 'client_secret="lab-web-secret"'}; code=$code; redirect_uri="http://127.0.0.1:8000/callback"
+${flow === "pkce" ? '$verifier = Read-Host "Pega code_verifier"\n' : ""}$tok = Invoke-RestMethod -Method Post -Uri "${authBase}/token" -Body @{
+  grant_type="authorization_code"; client_id="${flow === "pkce" ? "lab-pkce-client" : "lab-web-client"}"; ${flow === "pkce" ? "code_verifier=$verifier" : 'client_secret="lab-web-secret"'}; code=$code; redirect_uri="${redir}"
 }
-Invoke-RestMethod -Uri "http://127.0.0.1:8001/api/profile" -Headers @{ Authorization = "Bearer $($tok.access_token)" }`;
+Invoke-RestMethod -Uri "${resBase}/api/profile" -Headers @{ Authorization = "Bearer $($tok.access_token)" }`;
     }
   }
 }
@@ -2714,61 +2901,6 @@ function updateScopeValidator() {
   out.innerHTML = `<span class="badge badge-green">Formato válido (${parts.length} scope(s))</span> ${parts.map((p) => `<code class="guide-field-chip">${escapeHtml(p)}</code>`).join(" ")}`;
 }
 
-function renderSnippet() {
-  const lang = document.getElementById("snippet-lang").value;
-  const ep = appState.snippetEp;
-  const cid = document.getElementById("snip-client-id").value.trim();
-  const csec = document.getElementById("snip-client-secret").value.trim();
-  const code = document.getElementById("snip-code").value.trim();
-  const verifier = document.getElementById("snip-verifier").value.trim();
-  const devCode = document.getElementById("snip-device-code").value.trim();
-  const passSha = document.getElementById("snip-password").value.trim();
-  const refresh = document.getElementById("snip-refresh").value.trim();
-  const access = document.getElementById("snip-access").value.trim();
-  const u = appState.student.username || "usuario";
-
-  const localAuth = "http://127.0.0.1:8000";
-  const localRes = "http://127.0.0.1:8001";
-
-  let out = "";
-  if (lang === "curl") {
-    if (ep === "authorize") out = `curl -i -G "${localAuth}/authorize" \\\n  --data-urlencode "response_type=code" \\\n  --data-urlencode "client_id=${cid}" \\\n  --data-urlencode "redirect_uri=${localAuth}/callback" \\\n  --data-urlencode "scope=profile:read products:read" \\\n  --data-urlencode "state=demo123"`;
-    else if (ep === "implicit") out = `curl -i -G "${localAuth}/authorize" \\\n  --data-urlencode "response_type=token" \\\n  --data-urlencode "client_id=lab-implicit-client" \\\n  --data-urlencode "redirect_uri=${localAuth}/callback" \\\n  --data-urlencode "scope=profile:read products:read"`;
-    else if (ep === "ropc") out = `curl -s -X POST "${localAuth}/token" \\\n  -d "grant_type=password" -d "client_id=lab-ropc-client" \\\n  -d "username=${u}" -d "password=${passSha}" -d "scope=profile:read products:read"`;
-    else if (ep === "device_code") out = `curl -s -X POST "${localAuth}/device/code" \\\n  -d "client_id=lab-device-client" -d "scope=profile:read products:read"`;
-    else if (ep === "device_verify") out = `curl -s -X POST "${localAuth}/device" \\\n  -d "user_code=ABCD-1234" -d "username=${u}" -d "password=${passSha}" -d "action=approve"`;
-    else if (ep === "device_poll") out = `curl -s -X POST "${localAuth}/token" \\\n  -d "grant_type=urn:ietf:params:oauth:grant-type:device_code" \\\n  -d "client_id=lab-device-client" -d "device_code=${devCode}"`;
-    else if (ep === "token") out = `curl -s -X POST "${localAuth}/token" \\\n  -d "grant_type=authorization_code" -d "client_id=${cid}" \\\n  -d "code=${code}" -d "redirect_uri=${localAuth}/callback"${csec ? ` \\\n  -d "client_secret=${csec}"` : ` \\\n  -d "code_verifier=${verifier}"`}`;
-    else if (ep === "refresh") out = `curl -s -X POST "${localAuth}/refresh" \\\n  -H "Content-Type: application/json" \\\n  -d '{"refresh_token": "${refresh}"}'`;
-    else out = `curl -s "${localRes}${ep === "profile" ? "/api/profile" : "/api/products"}" \\\n  -H "Authorization: Bearer ${access}"`;
-  } else {
-    if (ep === "authorize" || ep === "implicit") out = `import requests\n\nr = requests.get("${localAuth}/authorize", params={\n    "response_type": "${ep === "implicit" ? "token" : "code"}",\n    "client_id": "${cid}",\n    "redirect_uri": "${localAuth}/callback",\n    "scope": "profile:read products:read",\n    "state": "demo123",\n})\nprint(r.status_code)`;
-    else if (ep === "ropc") out = `import requests\n\nr = requests.post("${localAuth}/token", data={\n    "grant_type": "password",\n    "client_id": "lab-ropc-client",\n    "username": "${u}",\n    "password": "${passSha}",\n    "scope": "profile:read products:read",\n})\nprint(r.status_code, r.json())`;
-    else if (ep === "device_code") out = `import requests\n\nr = requests.post("${localAuth}/device/code", data={"client_id": "lab-device-client", "scope": "profile:read products:read"})\nprint(r.status_code, r.json())`;
-    else if (ep === "device_verify") out = `import requests\n\nr = requests.post("${localAuth}/device", data={"user_code": "ABCD-1234", "username": "${u}", "password": "${passSha}", "action": "approve"})\nprint(r.status_code)`;
-    else if (ep === "device_poll") out = `import requests\n\nr = requests.post("${localAuth}/token", data={"grant_type": "urn:ietf:params:oauth:grant-type:device_code", "client_id": "lab-device-client", "device_code": "${devCode}"})\nprint(r.status_code, r.json())`;
-    else if (ep === "token") out = `import requests\n\nr = requests.post("${localAuth}/token", data={\n    "grant_type": "authorization_code",\n    "client_id": "${cid}",\n    "code": "${code}",\n    "redirect_uri": "${localAuth}/callback",\n${csec ? `    "client_secret": "${csec}",\n` : `    "code_verifier": "${verifier}",\n`}})\nprint(r.status_code, r.json())`;
-    else if (ep === "refresh") out = `import requests\n\nr = requests.post("${localAuth}/refresh", json={"refresh_token": "${refresh}"})\nprint(r.status_code, r.json())`;
-    else out = `import requests\n\nr = requests.get("${localRes}${ep === "profile" ? "/api/profile" : "/api/products"}", headers={"Authorization": "Bearer ${access}"})\nprint(r.status_code, r.json())`;
-  }
-  document.getElementById("snippet-title").textContent = `${lang.toUpperCase()} · ${ep}`;
-  document.getElementById("snippet-output").textContent = out;
-}
-
-function syncSnippetsFromActiveLab() {
-  const st = appState.labs[appState.activeLab];
-  document.getElementById("snip-client-id").value = st.clientId || "";
-  document.getElementById("snip-client-secret").value = "";
-  document.getElementById("snip-code").value = "AUTH_CODE_AQUI";
-  document.getElementById("snip-verifier").value = appState.labs.lab2.codeVerifier || "CODE_VERIFIER_AQUI";
-  document.getElementById("snip-device-code").value = "DEVICE_CODE_AQUI";
-  document.getElementById("snip-password").value =
-    appState.student.passwordHash || document.getElementById("tool-sha-output")?.value || "HASH_SHA256_AQUI";
-  document.getElementById("snip-refresh").value = "REFRESH_TOKEN_AQUI";
-  document.getElementById("snip-access").value = "ACCESS_TOKEN_AQUI";
-  renderSnippet();
-}
-
 /* ---------- Inicialización ---------- */
 /* ---------- Delegación global de eventos + Inicialización ---------- */
 document.addEventListener("click", (e) => {
@@ -2792,6 +2924,10 @@ document.addEventListener("click", (e) => {
   if (action === "copy-store") {
     const text = COPY_STORE[actionEl.dataset.copyId];
     if (text !== undefined) copyText(text, actionEl);
+  }
+  if (action === "download-store") {
+    const item = DL_STORE[actionEl.dataset.dlId];
+    if (item) downloadScriptFile(item.filename, item.content, actionEl, item.crlf);
   }
 });
 
@@ -2872,28 +3008,77 @@ document.addEventListener("DOMContentLoaded", () => {
   });
   renderPkceCli("linux");
 
+  document.getElementById("btn-dl-pkce-sh")?.addEventListener("click", (e) => {
+    downloadScriptFile("gen_pkce.sh", getPkceScript("sh"), e.currentTarget, false);
+  });
+  document.getElementById("btn-dl-pkce-ps1")?.addEventListener("click", (e) => {
+    downloadScriptFile("gen_pkce.ps1", getPkceScript("ps1"), e.currentTarget, true);
+  });
+  document.getElementById("btn-dl-pkce-py")?.addEventListener("click", (e) => {
+    downloadScriptFile("gen_pkce.py", getPkceScript("py"), e.currentTarget, false);
+  });
+
+  document.getElementById("btn-clear-jwt")?.addEventListener("click", () => {
+    const el = document.getElementById("tool-jwt-input");
+    if (el) el.value = "";
+    updateJwtTool();
+  });
+  document.getElementById("btn-cmp-jwt")?.addEventListener("click", compareJwtTokens);
+
+  document.getElementById("cb-parse-in")?.addEventListener("input", parseCallbackUrl);
+  document.getElementById("btn-cb-parse-clear")?.addEventListener("click", () => {
+    const el = document.getElementById("cb-parse-in");
+    if (el) el.value = "";
+    parseCallbackUrl();
+  });
+
+  let backendOs = "linux";
   document.querySelectorAll("[data-backend-os]").forEach((btn) => {
     btn.addEventListener("click", () => {
       document.querySelectorAll("[data-backend-os]").forEach((b) => b.classList.remove("active"));
       btn.classList.add("active");
-      renderBackendStartCmd(btn.dataset.backendOs);
+      backendOs = btn.dataset.backendOs;
+      const out = document.getElementById("backend-start-out");
+      if (out) out.textContent = getBackendStartScript(backendOs === "win" ? "ps1" : "sh");
     });
   });
-  renderBackendStartCmd("linux");
+  const startOut = document.getElementById("backend-start-out");
+  if (startOut) startOut.textContent = getBackendStartScript("sh");
+  document.getElementById("btn-dl-start-script")?.addEventListener("click", (e) => {
+    const ext = backendOs === "win" ? "ps1" : "sh";
+    downloadScriptFile(`start_local.${ext}`, getBackendStartScript(ext), e.currentTarget, ext === "ps1");
+  });
 
-  let autoScriptLang = "python";
-  document.querySelectorAll("[data-auto-lang]").forEach((btn) => {
+  appState.centerOs = "sh";
+  document.querySelectorAll("[data-center-os]").forEach((btn) => {
     btn.addEventListener("click", () => {
-      document.querySelectorAll("[data-auto-lang]").forEach((b) => b.classList.remove("active"));
+      document.querySelectorAll("[data-center-os]").forEach((b) => b.classList.remove("active"));
       btn.classList.add("active");
-      autoScriptLang = btn.dataset.autoLang;
-      renderAutoTestScript(document.getElementById("auto-script-flow")?.value || "pkce", autoScriptLang);
+      appState.centerOs = btn.dataset.centerOs;
+      renderAutoTestScript(document.getElementById("auto-script-flow")?.value || "pkce", appState.centerOs);
     });
   });
   document.getElementById("auto-script-flow")?.addEventListener("change", (e) => {
-    renderAutoTestScript(e.target.value, autoScriptLang);
+    renderAutoTestScript(e.target.value, appState.centerOs);
   });
-  renderAutoTestScript("pkce", "python");
+  renderAutoTestScript("pkce", appState.centerOs);
+
+  document.getElementById("btn-center-dl-pkce")?.addEventListener("click", (e) => {
+    downloadScriptFile(`gen_pkce.${appState.centerOs}`, getPkceScript(appState.centerOs), e.currentTarget, appState.centerOs === "ps1");
+  });
+  document.getElementById("btn-center-dl-sha")?.addEventListener("click", (e) => {
+    downloadScriptFile(`sha256_gen.${appState.centerOs}`, getShaScript(appState.centerOs), e.currentTarget, appState.centerOs === "ps1");
+  });
+  document.getElementById("btn-center-dl-start")?.addEventListener("click", (e) => {
+    const ext = appState.centerOs === "ps1" ? "ps1" : "sh";
+    downloadScriptFile(`start_local.${ext}`, getBackendStartScript(ext), e.currentTarget, ext === "ps1");
+  });
+  document.getElementById("btn-center-dl-flow")?.addEventListener("click", (e) => {
+    const flow = document.getElementById("auto-script-flow")?.value || "pkce";
+    renderAutoTestScript(flow, appState.centerOs);
+    const content = document.getElementById("auto-script-out")?.textContent || "";
+    downloadScriptFile(`test_${flow}.${appState.centerOs}`, content + "\n", e.currentTarget, appState.centerOs === "ps1");
+  });
 
   document.getElementById("dbg-redir-a")?.addEventListener("input", updateRedirectComparator);
   document.getElementById("dbg-redir-b")?.addEventListener("input", updateRedirectComparator);
@@ -3686,24 +3871,34 @@ function updateBuilderOutputOnly() {
     contentHtml = `
       <div class="field-head">
         <span class="sub-label" style="margin:0"><span class="os-badge os-linux">LINUX / MAC</span> cURL</span>
-        <button class="btn-copy" type="button" ${registerCopy(ex.curlStr)}>Copiar cURL</button>
+        <div class="inline-row" style="margin:0;gap:0.35rem">
+          <button class="btn-copy" type="button" ${registerCopy(ex.curlStr)}>Copiar</button>
+          <button class="btn-copy" type="button" ${registerDownload("oauth_request.sh", `#!/usr/bin/env bash\n${ex.curlStr}\n`, false)}>Descargar .sh</button>
+        </div>
       </div>
       <pre>${escapeHtml(ex.curlStr)}</pre>`;
   } else if (builderState.activeExportTab === "ps") {
     contentHtml = `
       <div class="field-head">
         <span class="sub-label" style="margin:0"><span class="os-badge os-win">WINDOWS</span> PowerShell (Invoke-RestMethod)</span>
-        <button class="btn-copy" type="button" ${registerCopy(ex.psStr)}>Copiar PowerShell</button>
+        <div class="inline-row" style="margin:0;gap:0.35rem">
+          <button class="btn-copy" type="button" ${registerCopy(ex.psStr)}>Copiar</button>
+          <button class="btn-copy" type="button" ${registerDownload("oauth_request.ps1", `${ex.psStr}\n`, true)}>Descargar .ps1</button>
+        </div>
       </div>
       <pre>${escapeHtml(ex.psStr)}</pre>`;
   } else if (builderState.activeExportTab === "cmd") {
     contentHtml = `
       <div class="field-head">
         <span class="sub-label" style="margin:0"><span class="os-badge os-win">WINDOWS</span> CMD (una línea)</span>
-        <button class="btn-copy" type="button" ${registerCopy(ex.cmdStr)}>Copiar CMD</button>
+        <div class="inline-row" style="margin:0;gap:0.35rem">
+          <button class="btn-copy" type="button" ${registerCopy(ex.cmdStr)}>Copiar</button>
+          <button class="btn-copy" type="button" ${registerDownload("oauth_request.bat", `@echo off\r\n${ex.cmdStr}\r\n`, true)}>Descargar .bat</button>
+        </div>
       </div>
       <pre>${escapeHtml(ex.cmdStr)}</pre>`;
   } else if (builderState.activeExportTab === "postman") {
+    const pmTxt = `Method: ${builderState.method}\nURL: ${ex.fullUrl}\nAuthorization: ${ex.pmAuth}\nHeaders: ${ex.pmHeaders}\nBody: ${ex.pmBody}\n${ex.pmBodyCopy ? `\nBody payload:\n${ex.pmBodyCopy}\n` : ""}`;
     contentHtml = `
       <div class="pm-guide-box">
         <div class="pm-guide-row"><strong>1. Method & URL:</strong> <code>${escapeHtml(builderState.method)}</code> <code>${escapeHtml(ex.fullUrl)}</code></div>
@@ -3714,12 +3909,16 @@ function updateBuilderOutputOnly() {
       <div class="inline-row" style="margin-top:0.65rem;margin-bottom:0">
         <button class="btn btn-secondary btn-sm" type="button" ${registerCopy(ex.fullUrl)}>Copiar URL completa</button>
         ${ex.pmBodyCopy ? `<button class="btn btn-secondary btn-sm" type="button" ${registerCopy(ex.pmBodyCopy)}>Copiar Body</button>` : ""}
+        <button class="btn btn-secondary btn-sm" type="button" ${registerDownload("postman_request.txt", pmTxt, false)}>Descargar guía .txt</button>
       </div>`;
   } else {
     contentHtml = `
       <div class="field-head">
         <span class="sub-label" style="margin:0"><span class="os-badge os-py">PYTHON</span> requests</span>
-        <button class="btn-copy" type="button" ${registerCopy(ex.pyStr)}>Copiar Python</button>
+        <div class="inline-row" style="margin:0;gap:0.35rem">
+          <button class="btn-copy" type="button" ${registerCopy(ex.pyStr)}>Copiar</button>
+          <button class="btn-copy" type="button" ${registerDownload("oauth_request.py", `#!/usr/bin/env python3\n${ex.pyStr}\n`, false)}>Descargar .py</button>
+        </div>
       </div>
       <pre>${escapeHtml(ex.pyStr)}</pre>`;
   }
@@ -3888,6 +4087,7 @@ function bindBuilderEvents(panel) {
     const val = e.target.value;
     builderState.env = val === "web" ? "web" : val === "custom" ? "custom" : "local";
     saveBuilderCustomEnv();
+    renderAutoTestScript(document.getElementById("auto-script-flow")?.value || "pkce", appState.centerOs || "sh");
     builderState.url = getBuilderBaseUrl(builderState.endpoint, builderState.env);
     builderState.params.forEach((p) => {
       if (p.key === "redirect_uri") p.value = getBuilderRedirectUri(builderState.env);
@@ -3902,6 +4102,7 @@ function bindBuilderEvents(panel) {
     builderState.customRes = panel.querySelector("#b-custom-res")?.value || "";
     builderState.customRedir = panel.querySelector("#b-custom-redir")?.value || "";
     saveBuilderCustomEnv();
+    renderAutoTestScript(document.getElementById("auto-script-flow")?.value || "pkce", appState.centerOs || "sh");
     if (builderState.env === "custom") {
       builderState.url = getBuilderBaseUrl(builderState.endpoint, "custom");
       const urlInput = panel.querySelector("#b-url");

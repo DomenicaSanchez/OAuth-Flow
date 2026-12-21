@@ -193,73 +193,84 @@
             <p class="muted">Genera <code>code_verifier</code>, <code>code_challenge</code> (<code>S256</code>) y valida <code>state</code> anti-CSRF.</p>
           </div>
         </div>
-        <div class="inline-row">
-          <label for="tool-pkce-len">Longitud</label>
-          <input id="tool-pkce-len" type="number" min="43" max="128" value="64" class="input-sm" />
-          <button id="btn-gen-pkce" class="btn btn-primary btn-sm" type="button">Generar Par PKCE</button>
-        </div>
-        <div class="field-group">
-          <div class="field-head">
-            <label for="tool-pkce-verifier">code_verifier</label>
-            <button class="btn-copy" data-copy-target="tool-pkce-verifier" type="button">Copiar</button>
-          </div>
-          <textarea id="tool-pkce-verifier" rows="2" readonly></textarea>
-        </div>
-        <div class="field-group">
-          <div class="field-head">
-            <label for="tool-pkce-challenge">code_challenge (S256)</label>
-            <button class="btn-copy" data-copy-target="tool-pkce-challenge" type="button">Copiar</button>
-          </div>
-          <textarea id="tool-pkce-challenge" rows="2" readonly></textarea>
-        </div>
 
-        <div class="tool-subcard">
-          <div class="card-head" style="margin-bottom:0.55rem">
-            <h4 class="sub-label" style="margin:0">Equivalente en terminal</h4>
-            <div class="os-switch">
-              <button class="os-btn active" type="button" data-pkce-os="linux"><span class="os-badge os-linux">LINUX</span> Bash / Python</button>
-              <button class="os-btn" type="button" data-pkce-os="win"><span class="os-badge os-win">WINDOWS</span> PowerShell</button>
+        <div class="tool-two-col">
+          <div class="tool-zone">
+            <h3 class="tool-sec-title">Entradas y generación</h3>
+            <div class="inline-row">
+              <label for="tool-pkce-len">Longitud</label>
+              <input id="tool-pkce-len" type="number" min="43" max="128" value="64" class="input-sm" />
+              <button id="btn-gen-pkce" class="btn btn-primary btn-sm" type="button">Generar Par PKCE</button>
+            </div>
+
+            <div class="field-group">
+              <div class="field-head">
+                <label for="tool-pkce-verifier">code_verifier</label>
+                <button class="btn-copy" data-copy-target="tool-pkce-verifier" type="button">Copiar</button>
+              </div>
+              <textarea id="tool-pkce-verifier" rows="2" readonly></textarea>
+            </div>
+            <div class="field-group">
+              <div class="field-head">
+                <label for="tool-pkce-challenge">code_challenge (S256)</label>
+                <button class="btn-copy" data-copy-target="tool-pkce-challenge" type="button">Copiar</button>
+              </div>
+              <textarea id="tool-pkce-challenge" rows="2" readonly></textarea>
+            </div>
+
+            <hr class="tool-divider" />
+
+            <div class="card-head" style="margin-bottom:0.55rem">
+              <h3 class="tool-sec-title" style="margin:0">Generador y Validador <code>state</code></h3>
+              <button id="btn-gen-state" class="btn btn-primary btn-sm" type="button">Generar state</button>
+            </div>
+            <div class="field-group" style="margin-top:0">
+              <div class="field-head">
+                <label for="tool-state-gen">state generado</label>
+                <button class="btn-copy" data-copy-target="tool-state-gen" type="button">Copiar</button>
+              </div>
+              <input id="tool-state-gen" type="text" readonly placeholder="Pulsa 'Generar state'" />
+            </div>
+            <div class="two-col-equal" style="margin-top:0.65rem">
+              <div>
+                <label for="tool-state-sent">state enviado</label>
+                <input id="tool-state-sent" type="text" placeholder="Pega state enviado" />
+              </div>
+              <div>
+                <label for="tool-state-recv">state recibido</label>
+                <input id="tool-state-recv" type="text" placeholder="Pega state de /callback" />
+              </div>
+            </div>
+            <div class="inline-row" style="margin-top:0.65rem;margin-bottom:0">
+              <span id="tool-state-status" class="badge">Esperando comparación</span>
             </div>
           </div>
-          <div class="field-head">
-            <span class="muted text-xs">Generar par PKCE (S256) fuera del navegador</span>
-            <button class="btn-copy" data-copy-target="pkce-cli-out" type="button">Copiar</button>
-          </div>
-          <pre id="pkce-cli-out"></pre>
-        </div>
 
-        <hr class="tool-divider" />
+          <div class="tool-zone">
+            <div class="card-head" style="margin-bottom:0.55rem">
+              <h3 class="tool-sec-title" style="margin:0">Equivalente en terminal</h3>
+              <div class="os-switch">
+                <button class="os-btn active" type="button" data-pkce-os="linux"><span class="os-badge os-linux">LINUX</span> Bash/Python</button>
+                <button class="os-btn" type="button" data-pkce-os="win"><span class="os-badge os-win">WINDOWS</span> PowerShell</button>
+              </div>
+            </div>
+            <div class="field-head">
+              <span class="muted text-xs">Generar par PKCE (S256) + state fuera del navegador</span>
+              <button class="btn-copy" data-copy-target="pkce-cli-out" type="button">Copiar</button>
+            </div>
+            <pre id="pkce-cli-out"></pre>
 
-        <div class="card-head" style="margin-bottom:0.75rem">
-          <div>
-            <h3>Generador y Validador de <code>state</code> (Anti-CSRF)</h3>
-            <p class="muted">Genera un <code>state</code> aleatorio URL-safe y compáralo contra el devuelto en <code>/callback</code>.</p>
+            <h4 class="sub-label" style="margin-top:1rem">Descarga directa de script PKCE + state</h4>
+            <div class="inline-row" style="margin-bottom:0">
+              <button id="btn-dl-pkce-sh" class="btn btn-primary btn-sm" type="button">Descargar .sh (Linux)</button>
+              <button id="btn-dl-pkce-ps1" class="btn btn-primary btn-sm" type="button">Descargar .ps1 (Windows)</button>
+              <button id="btn-dl-pkce-py" class="btn btn-secondary btn-sm" type="button">Descargar .py (Python)</button>
+            </div>
           </div>
-          <button id="btn-gen-state" class="btn btn-primary btn-sm" type="button">Generar state</button>
-        </div>
-        <div class="field-group" style="margin-top:0">
-          <div class="field-head">
-            <label for="tool-state-gen">state generado</label>
-            <button class="btn-copy" data-copy-target="tool-state-gen" type="button">Copiar</button>
-          </div>
-          <input id="tool-state-gen" type="text" readonly placeholder="Pulsa 'Generar state'" />
-        </div>
-        <div class="two-col-equal" style="margin-top:0.85rem">
-          <div>
-            <label for="tool-state-sent">state enviado en /authorize</label>
-            <input id="tool-state-sent" type="text" placeholder="Pega el state enviado" />
-          </div>
-          <div>
-            <label for="tool-state-recv">state recibido en /callback</label>
-            <input id="tool-state-recv" type="text" placeholder="Pega el state recibido" />
-          </div>
-        </div>
-        <div class="inline-row" style="margin-top:0.75rem;margin-bottom:0">
-          <span id="tool-state-status" class="badge">Esperando comparación</span>
         </div>
       </article>
 
-      <!-- 2. Constructor HTTP (unifica Constructor + cURL + PowerShell + CMD + Python + Postman) -->
+      <!-- 2. Constructor HTTP -->
       <article id="tool-panel-builder" class="tool-panel card"></article>
 
       <!-- 3. JWT & Expiración -->
@@ -267,38 +278,62 @@
         <div class="card-head">
           <div>
             <h2>JWT &amp; Expiración</h2>
-            <p class="muted">Inspecciona Header, Payload, <code>iat</code>/<code>exp</code>, estado en vivo y <code>scope</code>.</p>
+            <p class="muted">Inspecciona Header, Payload, <code>iat</code>/<code>exp</code>, estado en vivo y compara tokens tras <code>/refresh</code>.</p>
           </div>
           <div class="inline-row">
             <button id="btn-load-access-jwt" class="btn btn-secondary btn-sm" type="button">Cargar Access Token</button>
             <button id="btn-load-refresh-jwt" class="btn btn-secondary btn-sm" type="button">Cargar Refresh Token</button>
+            <button id="btn-clear-jwt" class="btn btn-secondary btn-sm" type="button">Limpiar</button>
           </div>
         </div>
-        <textarea id="tool-jwt-input" rows="3" placeholder="Pega aquí un JWT (access_token o refresh_token)..."></textarea>
-        <div class="jwt-summary-strip" id="jwt-summary-strip">
-          <div class="jwt-stat"><span class="jwt-stat-k">Estado</span><span id="jwt-status-badge" class="badge">Esperando token</span></div>
-          <div class="jwt-stat"><span class="jwt-stat-k">token_type</span><code id="jwt-type-val">—</code></div>
-          <div class="jwt-stat"><span class="jwt-stat-k">client_id</span><code id="jwt-cid-val">—</code></div>
-          <div class="jwt-stat"><span class="jwt-stat-k">iat</span><span id="jwt-iat-val" class="text-xs">—</span></div>
-          <div class="jwt-stat"><span class="jwt-stat-k">exp</span><span id="jwt-exp-val" class="text-xs">—</span></div>
-        </div>
-        <div class="jwt-meta" style="margin-top:0.5rem">
-          <span class="muted text-xs" style="margin-right:0.35rem">scopes:</span>
-          <div id="jwt-scope-chips" class="inline-row" style="margin:0;gap:0.35rem"><span id="jwt-scope-badge" class="badge">scope: —</span></div>
-          <span id="jwt-times" class="muted text-xs" style="display:none"></span>
-        </div>
-        <div class="modal-meta" style="margin-top:0.65rem">
-          <strong>Nota de seguridad:</strong> Decodificación 100% local en el navegador (Base64URL). La firma criptográfica (<code>HS256</code> / <code>RS256</code>) solo se valida en el servidor.
-        </div>
-        <div class="two-col-equal">
-          <div>
-            <div class="field-head"><h4 class="sub-label" style="margin:0">Header</h4><button class="btn-copy" data-copy-target="jwt-header-out" type="button">Copiar</button></div>
-            <pre id="jwt-header-out" class="json-pre">{}</pre>
+
+        <div class="tool-two-col">
+          <div class="tool-zone">
+            <label for="tool-jwt-input">Token JWT (pegado localmente)</label>
+            <textarea id="tool-jwt-input" rows="4" placeholder="Pega aquí un JWT (access_token o refresh_token)..."></textarea>
+
+            <div class="jwt-summary-strip" id="jwt-summary-strip">
+              <div class="jwt-stat"><span class="jwt-stat-k">Estado</span><span id="jwt-status-badge" class="badge">Esperando token</span></div>
+              <div class="jwt-stat"><span class="jwt-stat-k">token_type</span><code id="jwt-type-val">—</code></div>
+              <div class="jwt-stat"><span class="jwt-stat-k">client_id</span><code id="jwt-cid-val">—</code></div>
+              <div class="jwt-stat"><span class="jwt-stat-k">iat</span><span id="jwt-iat-val" class="text-xs">—</span></div>
+              <div class="jwt-stat"><span class="jwt-stat-k">exp</span><span id="jwt-exp-val" class="text-xs">—</span></div>
+            </div>
+            <div class="jwt-meta" style="margin-top:0.55rem">
+              <span class="muted text-xs" style="margin-right:0.35rem">scopes:</span>
+              <div id="jwt-scope-chips" class="inline-row" style="margin:0;gap:0.35rem"><span id="jwt-scope-badge" class="badge">scope: —</span></div>
+              <span id="jwt-times" class="muted text-xs" style="display:none"></span>
+            </div>
+            <div class="modal-meta" style="margin-top:0.65rem;margin-bottom:0">
+              <strong>Nota:</strong> Decodificación Base64URL local. La firma (<code>HS256</code>/<code>RS256</code>) solo se valida en el servidor.
+            </div>
           </div>
-          <div>
-            <div class="field-head"><h4 class="sub-label" style="margin:0">Payload</h4><button class="btn-copy" data-copy-target="jwt-payload-out" type="button">Copiar</button></div>
-            <pre id="jwt-payload-out" class="json-pre">{}</pre>
+
+          <div class="tool-zone">
+            <div class="field-group" style="margin-top:0">
+              <div class="field-head"><h4 class="sub-label" style="margin:0">Header</h4><button class="btn-copy" data-copy-target="jwt-header-out" type="button">Copiar</button></div>
+              <pre id="jwt-header-out" class="json-pre">{}</pre>
+            </div>
+            <div class="field-group">
+              <div class="field-head"><h4 class="sub-label" style="margin:0">Payload</h4><button class="btn-copy" data-copy-target="jwt-payload-out" type="button">Copiar</button></div>
+              <pre id="jwt-payload-out" class="json-pre">{}</pre>
+            </div>
           </div>
+        </div>
+
+        <div class="tool-subcard">
+          <div class="card-head" style="margin-bottom:0.55rem">
+            <div>
+              <h3 class="tool-sec-title" style="margin:0">Comparar dos JWT (antes vs después de <code>POST /refresh</code>)</h3>
+              <p class="muted" style="margin:0.15rem 0 0">Verifica si cambiaron <code>jti</code>, <code>exp</code>, <code>iat</code> o <code>scope</code>.</p>
+            </div>
+            <button id="btn-cmp-jwt" class="btn btn-primary btn-sm" type="button">Comparar JWT</button>
+          </div>
+          <div class="two-col-equal">
+            <div><label for="jwt-cmp-a">JWT #1 (Original)</label><textarea id="jwt-cmp-a" rows="2" placeholder="eyJ..."></textarea></div>
+            <div><label for="jwt-cmp-b">JWT #2 (Renovado)</label><textarea id="jwt-cmp-b" rows="2" placeholder="eyJ..."></textarea></div>
+          </div>
+          <div id="jwt-cmp-out" style="margin-top:0.65rem"></div>
         </div>
       </article>
 
@@ -307,71 +342,76 @@
         <div class="card-head">
           <div>
             <h2>SHA-256 &amp; Codificadores</h2>
-            <p class="muted">Hash de clase, hash libre, Base64/Base64URL, URL Encode/Decode y Basic Auth.</p>
+            <p class="muted">Hash SHA-256, Base64/Base64URL, URL Encode/Decode, <code>Basic Auth</code> y Parser de Callback URL.</p>
           </div>
         </div>
 
-        <h3 class="tool-sec-title">1. SHA-256 (Fórmula de clase y texto libre)</h3>
-        <div class="form-grid-3">
-          <div>
-            <label for="tool-sha-prefix">Prefijo</label>
-            <input id="tool-sha-prefix" type="text" value="DEVSECGR2SW" readonly />
+        <div class="tool-two-col">
+          <div class="tool-zone">
+            <h3 class="tool-sec-title">1. SHA-256 (Clase + texto libre)</h3>
+            <div class="field-group" style="margin-top:0">
+              <label for="tool-sha-prefix">Prefijo</label>
+              <input id="tool-sha-prefix" type="text" value="DEVSECGR2SW" readonly />
+            </div>
+            <div class="two-col-equal">
+              <div><label for="tool-sha-email">Correo institucional</label><input id="tool-sha-email" type="text" placeholder="nombre.apellido@epn.edu.ec" /></div>
+              <div><label for="tool-sha-codigo">Código único</label><input id="tool-sha-codigo" type="password" placeholder="202012345" /></div>
+            </div>
+            <div class="field-group">
+              <div class="field-head">
+                <label for="tool-sha-output">Password SHA-256 (hex minúsculas)</label>
+                <button class="btn-copy" data-copy-target="tool-sha-output" type="button">Copiar</button>
+              </div>
+              <input id="tool-sha-output" type="text" readonly />
+            </div>
+            <div class="field-group">
+              <label for="tool-sha-free-in">Texto libre → SHA-256</label>
+              <input id="tool-sha-free-in" type="text" placeholder="Cualquier texto para hashear..." />
+            </div>
+            <div class="field-group">
+              <div class="field-head">
+                <label for="tool-sha-free-out">Resultado SHA-256 libre</label>
+                <button class="btn-copy" data-copy-target="tool-sha-free-out" type="button">Copiar</button>
+              </div>
+              <input id="tool-sha-free-out" type="text" readonly />
+            </div>
           </div>
-          <div>
-            <label for="tool-sha-email">Correo institucional</label>
-            <input id="tool-sha-email" type="text" placeholder="nombre.apellido@epn.edu.ec" />
+
+          <div class="tool-zone">
+            <h3 class="tool-sec-title">Comandos SHA-256 sin salto de línea</h3>
+            <div class="cmd-row">
+              <span class="os-badge os-linux">LINUX</span>
+              <code id="sha-cmd-linux" class="cmd-code"></code>
+              <button class="btn-copy" data-copy-target="sha-cmd-linux" type="button">Copiar</button>
+            </div>
+            <div class="cmd-row">
+              <span class="os-badge os-win">POWERSHELL</span>
+              <code id="sha-cmd-win" class="cmd-code"></code>
+              <button class="btn-copy" data-copy-target="sha-cmd-win" type="button">Copiar</button>
+            </div>
+            <div class="cmd-row">
+              <span class="os-badge os-py">PYTHON</span>
+              <code id="sha-cmd-py" class="cmd-code"></code>
+              <button class="btn-copy" data-copy-target="sha-cmd-py" type="button">Copiar</button>
+            </div>
+
+            <hr class="tool-divider" />
+
+            <h3 class="tool-sec-title">2. Generador <code>Authorization: Basic</code></h3>
+            <div class="two-col-equal">
+              <div><label for="basic-cid">client_id</label><input id="basic-cid" type="text" placeholder="lab-web-client" /></div>
+              <div><label for="basic-csec">client_secret</label><input id="basic-csec" type="text" placeholder="lab-web-secret" /></div>
+            </div>
+            <div class="field-group">
+              <div class="field-head"><label for="basic-out">Header listo para copiar</label><button class="btn-copy" data-copy-target="basic-out" type="button">Copiar</button></div>
+              <input id="basic-out" type="text" readonly placeholder="Authorization: Basic ..." />
+            </div>
           </div>
-          <div>
-            <label for="tool-sha-codigo">Código único</label>
-            <input id="tool-sha-codigo" type="password" placeholder="202012345" />
-          </div>
-        </div>
-        <div class="field-group">
-          <div class="field-head">
-            <label for="tool-sha-output">Password SHA-256 (hex minúsculas)</label>
-            <button class="btn-copy" data-copy-target="tool-sha-output" type="button">Copiar</button>
-          </div>
-          <input id="tool-sha-output" type="text" readonly />
         </div>
 
         <div class="two-col-equal" style="margin-top:0.85rem">
-          <div class="field-group" style="margin:0">
-            <label for="tool-sha-free-in">Texto libre → SHA-256</label>
-            <input id="tool-sha-free-in" type="text" placeholder="Escribe cualquier texto para calcular su SHA-256..." />
-          </div>
-          <div class="field-group" style="margin:0">
-            <div class="field-head">
-              <label for="tool-sha-free-out">Resultado SHA-256</label>
-              <button class="btn-copy" data-copy-target="tool-sha-free-out" type="button">Copiar</button>
-            </div>
-            <input id="tool-sha-free-out" type="text" readonly />
-          </div>
-        </div>
-
-        <div class="tool-subcard" style="margin-top:0.85rem">
-          <h4 class="sub-label" style="margin-bottom:0.5rem">Comandos sin salto de línea (actualizados con tu texto)</h4>
-          <div class="cmd-row">
-            <span class="os-badge os-linux">LINUX</span>
-            <code id="sha-cmd-linux" class="cmd-code"></code>
-            <button class="btn-copy" data-copy-target="sha-cmd-linux" type="button">Copiar</button>
-          </div>
-          <div class="cmd-row">
-            <span class="os-badge os-win">POWERSHELL</span>
-            <code id="sha-cmd-win" class="cmd-code"></code>
-            <button class="btn-copy" data-copy-target="sha-cmd-win" type="button">Copiar</button>
-          </div>
-          <div class="cmd-row">
-            <span class="os-badge os-py">PYTHON</span>
-            <code id="sha-cmd-py" class="cmd-code"></code>
-            <button class="btn-copy" data-copy-target="sha-cmd-py" type="button">Copiar</button>
-          </div>
-        </div>
-
-        <hr class="tool-divider" />
-
-        <div class="two-col-equal">
           <div class="tool-subcard" style="margin:0">
-            <h3 class="tool-sec-title" style="margin-top:0">2. Base64 / Base64URL</h3>
+            <h3 class="tool-sec-title" style="margin-top:0">3. Base64 / Base64URL (sin padding =)</h3>
             <div class="inline-row" style="margin-bottom:0.5rem">
               <select id="b64-mode" class="input-sm">
                 <option value="b64url-enc">Encode → Base64URL (sin =)</option>
@@ -389,10 +429,10 @@
           </div>
 
           <div class="tool-subcard" style="margin:0">
-            <h3 class="tool-sec-title" style="margin-top:0">3. URL Encode / Decode</h3>
+            <h3 class="tool-sec-title" style="margin-top:0">4. URL Encode / Decode</h3>
             <div class="inline-row" style="margin-bottom:0.5rem">
               <select id="urlenc-mode" class="input-sm">
-                <option value="enc">Encode (para redirect_uri / scope)</option>
+                <option value="enc">Encode (redirect_uri / scope)</option>
                 <option value="dec">Decode</option>
               </select>
             </div>
@@ -405,75 +445,107 @@
           </div>
         </div>
 
-        <hr class="tool-divider" />
-
-        <h3 class="tool-sec-title">4. Generador <code>Authorization: Basic</code></h3>
-        <div class="form-grid-3">
-          <div><label for="basic-cid">client_id</label><input id="basic-cid" type="text" placeholder="lab-web-client" /></div>
-          <div><label for="basic-csec">client_secret</label><input id="basic-csec" type="text" placeholder="lab-web-secret" /></div>
-          <div>
-            <div class="field-head"><label for="basic-out">Header listo para copiar</label><button class="btn-copy" data-copy-target="basic-out" type="button">Copiar</button></div>
-            <input id="basic-out" type="text" readonly placeholder="Authorization: Basic ..." />
+        <div class="tool-subcard">
+          <div class="card-head" style="margin-bottom:0.55rem">
+            <div>
+              <h3 class="tool-sec-title" style="margin:0">5. Parser de Callback URL (<code>?code=...</code> o <code>#access_token=...</code>)</h3>
+              <p class="muted" style="margin:0.15rem 0 0">Pega cualquier URL de redirección para extraer y copiar cada parámetro por separado.</p>
+            </div>
+            <button id="btn-cb-parse-clear" class="btn btn-secondary btn-sm" type="button">Limpiar</button>
           </div>
+          <input id="cb-parse-in" type="text" placeholder="Ej. https://.../callback/?code=abc&state=xyz o .../callback/#access_token=eyJ...&token_type=Bearer" />
+          <div id="cb-parse-out" style="margin-top:0.65rem"></div>
         </div>
       </article>
 
-      <!-- 5. Postman & Scripts -->
+      <!-- 5. Postman & Scripts (Descargas multiplataforma) -->
       <article id="tool-panel-postman" class="tool-panel card">
         <div class="card-head">
           <div>
-            <h2>Postman &amp; Scripts</h2>
-            <p class="muted">Descarga colección/environment (sin exponer <code>codigo_unico</code>), levanta <code>backend_local/</code> o corre un script completo.</p>
+            <h2>Postman &amp; Scripts (Descargas multiplataforma)</h2>
+            <p class="muted">Descarga colección/environment y scripts listos para Linux, Windows PowerShell y Python.</p>
           </div>
-        </div>
-        <div class="modal-meta">
-          <strong>Importante:</strong> Postman y los scripts automatizados apuntan a <code>backend_local/</code> (<code>http://127.0.0.1:8000</code> y <code>http://127.0.0.1:8001</code>) porque GitHub Pages solo sirve archivos estáticos.
-        </div>
-        <div class="inline-row" style="margin-top:0.85rem">
-          <button id="btn-dl-postman-col" class="btn btn-primary" type="button">Descargar Colección Postman (.json)</button>
-          <button id="btn-dl-postman-env" class="btn btn-secondary" type="button">Descargar Environment Postman (.json)</button>
         </div>
 
-        <div class="tool-subcard" style="margin-top:1rem">
-          <div class="card-head" style="margin-bottom:0.65rem">
-            <h3 style="margin:0;font-size:0.98rem">Cómo arrancar <code>backend_local/</code></h3>
-            <div class="os-switch">
-              <button class="os-btn active" type="button" data-backend-os="linux"><span class="os-badge os-linux">LINUX / MAC</span> Bash</button>
-              <button class="os-btn" type="button" data-backend-os="win"><span class="os-badge os-win">WINDOWS</span> PowerShell</button>
+        <div class="tool-two-col">
+          <div class="tool-zone">
+            <h3 class="tool-sec-title">Colección y Environment Postman</h3>
+            <div class="modal-meta">
+              <strong>Importante:</strong> Postman y los scripts apuntan a <code>backend_local/</code> (<code>http://127.0.0.1:8000</code> y <code>:8001</code>) o a tus URLs personalizadas guardadas en el Constructor HTTP. No se expone tu <code>codigo_unico</code> en texto plano.
             </div>
-          </div>
-          <div class="field-head">
-            <span class="muted text-xs">Comandos para crear venv, instalar dependencias y levantar :8000 + :8001</span>
-            <button class="btn-copy" data-copy-target="backend-start-out" type="button">Copiar</button>
-          </div>
-          <pre id="backend-start-out"></pre>
-        </div>
+            <div class="inline-row">
+              <button id="btn-dl-postman-col" class="btn btn-primary btn-sm" type="button">Descargar Colección (.json)</button>
+              <button id="btn-dl-postman-env" class="btn btn-secondary btn-sm" type="button">Descargar Environment (.json)</button>
+            </div>
 
-        <div class="tool-subcard" style="margin-top:1rem">
-          <div class="card-head" style="margin-bottom:0.65rem">
-            <div>
-              <h3 style="margin:0;font-size:0.98rem">Script automatizado de prueba completa</h3>
-              <p class="muted" style="margin:0.15rem 0 0">Ejecuta el flujo completo contra <code>127.0.0.1:8000</code> y <code>:8001</code>.</p>
+            <hr class="tool-divider" />
+
+            <div class="card-head" style="margin-bottom:0.55rem">
+              <h3 class="tool-sec-title" style="margin:0">Arrancar <code>backend_local/</code></h3>
+              <div class="os-switch">
+                <button class="os-btn active" type="button" data-backend-os="linux"><span class="os-badge os-linux">LINUX</span> .sh</button>
+                <button class="os-btn" type="button" data-backend-os="win"><span class="os-badge os-win">WINDOWS</span> .ps1</button>
+              </div>
             </div>
-            <div class="inline-row" style="margin:0">
-              <select id="auto-script-flow" class="input-sm">
-                <option value="pkce">Auth Code + PKCE</option>
-                <option value="authcode">Auth Code (Confidencial)</option>
-                <option value="m2m">Client Credentials (M2M)</option>
-                <option value="device">Device Code (RFC 8628)</option>
-              </select>
+            <div class="field-head">
+              <span class="muted text-xs">Comandos para entorno virtual + :8000 y :8001</span>
+              <div class="inline-row" style="margin:0;gap:0.35rem">
+                <button class="btn-copy" data-copy-target="backend-start-out" type="button">Copiar</button>
+                <button id="btn-dl-start-script" class="btn btn-primary btn-sm" type="button">Descargar start_local</button>
+              </div>
+            </div>
+            <pre id="backend-start-out"></pre>
+          </div>
+
+          <div class="tool-zone">
+            <div class="card-head" style="margin-bottom:0.55rem">
+              <h3 class="tool-sec-title" style="margin:0">Centro de descarga de scripts</h3>
+              <div class="os-switch">
+                <button class="os-btn active" type="button" data-center-os="sh"><span class="os-badge os-linux">LINUX / MAC</span> .sh</button>
+                <button class="os-btn" type="button" data-center-os="ps1"><span class="os-badge os-win">WINDOWS</span> .ps1</button>
+                <button class="os-btn" type="button" data-center-os="py"><span class="os-badge os-py">PYTHON</span> .py</button>
+              </div>
+            </div>
+
+            <div class="modal-meta" style="margin-bottom:0.75rem">
+              <strong>Permisos de ejecución:</strong> En Linux ejecuta <code>chmod +x script.sh</code> antes de correrlo. En Windows PowerShell, si bloquea scripts locales, usa <code>Set-ExecutionPolicy -Scope Process Bypass</code>.
+            </div>
+
+            <div class="dl-center-list">
+              <div class="dl-center-row">
+                <div><strong>1. Generador PKCE + <code>state</code></strong><div class="muted text-xs">Crea <code>code_verifier</code>, <code>code_challenge</code> (S256) y <code>state</code>.</div></div>
+                <button id="btn-center-dl-pkce" class="btn btn-primary btn-sm" type="button">Descargar</button>
+              </div>
+              <div class="dl-center-row">
+                <div><strong>2. Generador SHA-256 (sin salto de línea)</strong><div class="muted text-xs">Calcula <code>SHA256("DEVSECGR2SW" + email + codigo)</code>.</div></div>
+                <button id="btn-center-dl-sha" class="btn btn-primary btn-sm" type="button">Descargar</button>
+              </div>
+              <div class="dl-center-row">
+                <div><strong>3. Script para arrancar <code>backend_local/</code></strong><div class="muted text-xs">Descarga <code>start_local.sh</code> o <code>start_local.ps1</code>.</div></div>
+                <button id="btn-center-dl-start" class="btn btn-secondary btn-sm" type="button">Descargar</button>
+              </div>
+              <div class="dl-center-row" style="flex-direction:column;align-items:stretch">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;flex-wrap:wrap">
+                  <div><strong>4. Prueba completa de flujo</strong><div class="muted text-xs">Usa las URLs del entorno actual (<code>Local</code> o <code>Personalizado</code>).</div></div>
+                  <div class="inline-row" style="margin:0;gap:0.4rem">
+                    <select id="auto-script-flow" class="input-sm">
+                      <option value="pkce">Auth Code + PKCE</option>
+                      <option value="authcode">Auth Code</option>
+                      <option value="m2m">Client Credentials</option>
+                      <option value="device">Device Code</option>
+                      <option value="ropc">ROPC</option>
+                    </select>
+                    <button id="btn-center-dl-flow" class="btn btn-primary btn-sm" type="button">Descargar</button>
+                  </div>
+                </div>
+                <div class="field-head" style="margin-top:0.55rem">
+                  <span class="muted text-xs">Vista previa del script seleccionado</span>
+                  <button class="btn-copy" data-copy-target="auto-script-out" type="button">Copiar</button>
+                </div>
+                <pre id="auto-script-out" style="max-height:220px;overflow:auto"></pre>
+              </div>
             </div>
           </div>
-          <div class="builder-tabs" style="margin-bottom:0.65rem">
-            <button class="builder-tab active" type="button" data-auto-lang="python"><span class="os-badge os-py">PYTHON</span> Python</button>
-            <button class="builder-tab" type="button" data-auto-lang="bash"><span class="os-badge os-linux">LINUX</span> Bash</button>
-            <button class="builder-tab" type="button" data-auto-lang="ps"><span class="os-badge os-win">WINDOWS</span> PowerShell</button>
-          </div>
-          <div class="field-head">
-            <span class="muted text-xs">Script listo para copiar y ejecutar</span>
-            <button class="btn-copy" data-copy-target="auto-script-out" type="button">Copiar</button>
-          </div>
-          <pre id="auto-script-out"></pre>
         </div>
       </article>
 
@@ -486,21 +558,22 @@
           </div>
         </div>
 
-        <div class="tool-subcard" style="margin-bottom:1rem">
-          <h3 class="tool-sec-title" style="margin-top:0">Comparador rápido de <code>redirect_uri</code> y validador de <code>scope</code></h3>
-          <div class="two-col-equal">
-            <div><label for="dbg-redir-a">redirect_uri en /authorize</label><input id="dbg-redir-a" type="text" placeholder="http://127.0.0.1:8000/callback" /></div>
-            <div><label for="dbg-redir-b">redirect_uri en /token</label><input id="dbg-redir-b" type="text" placeholder="http://127.0.0.1:8000/callback/" /></div>
+        <div class="tool-two-col">
+          <div class="tool-zone">
+            <h3 class="tool-sec-title">Comparador rápido de <code>redirect_uri</code></h3>
+            <div class="field-group" style="margin-top:0"><label for="dbg-redir-a">redirect_uri en /authorize</label><input id="dbg-redir-a" type="text" placeholder="http://127.0.0.1:8000/callback" /></div>
+            <div class="field-group"><label for="dbg-redir-b">redirect_uri en /token</label><input id="dbg-redir-b" type="text" placeholder="http://127.0.0.1:8000/callback/" /></div>
+            <div id="dbg-redir-result" class="dbg-diff-out">Ingresa ambas URLs para detectar diferencias exactas (ej. <code>/</code> final, <code>http</code> vs <code>https</code>).</div>
           </div>
-          <div id="dbg-redir-result" class="dbg-diff-out">Ingresa ambas URLs para detectar diferencias exactas (ej. <code>/</code> final, <code>http</code> vs <code>https</code>, <code>www.</code>).</div>
-          <div class="field-group" style="margin-top:0.75rem">
-            <label for="dbg-scope-in">Validador de <code>scope</code></label>
+          <div class="tool-zone">
+            <h3 class="tool-sec-title">Validador de <code>scope</code></h3>
+            <label for="dbg-scope-in">Cadena de scopes</label>
             <input id="dbg-scope-in" type="text" placeholder="profile:read products:read" />
-            <div id="dbg-scope-result" class="muted text-xs" style="margin-top:0.35rem">Separados por un espacio simple, sin espacios después de <code>:</code>.</div>
+            <div id="dbg-scope-result" class="dbg-diff-out">Separados por un espacio simple, sin espacios después de <code>:</code>.</div>
           </div>
         </div>
 
-        <div class="tool-subcard" style="margin-bottom:1rem">
+        <div class="tool-subcard">
           <div class="card-head" style="margin-bottom:0.65rem">
             <h3 class="tool-sec-title" style="margin:0">Diccionario de errores OAuth 2.0</h3>
             <input id="dbg-err-search" type="search" class="input-sm" style="min-width:220px" placeholder="Filtrar error (ej. invalid_grant, 403)..." />
@@ -513,7 +586,7 @@
           </div>
         </div>
 
-        <div class="two-col-equal">
+        <div class="two-col-equal" style="margin-top:0.85rem">
           <div>
             <h4 class="sub-label">Parámetros clave</h4>
             <table class="data-table">
@@ -543,6 +616,28 @@
           </div>
         </div>
       </article>
+
+      <!-- Mini Guía UX/UI colapsable -->
+      <details class="ux-guide-details card" style="margin-top:1rem">
+        <summary class="ux-guide-summary">Guía UX/UI aplicada en OAuth-Flow</summary>
+        <div class="two-col-equal" style="margin-top:0.8rem">
+          <div class="tool-subcard" style="margin:0">
+            <h4 class="sub-label" style="margin-top:0">Paleta, contraste y badges</h4>
+            <ul class="clean-list">
+              <li>Tema <strong>Claro / Oscuro</strong> con variables CSS (<code>--bg</code>, <code>--surface</code>, <code>--text</code>) para legibilidad de código JSON.</li>
+              <li>Badges semánticos por método HTTP: <code>GET</code> (verde/azul), <code>POST</code> (ámbar/morado), <code>302</code> (azul) y <code>401</code>/<code>403</code> (rojo).</li>
+            </ul>
+          </div>
+          <div class="tool-subcard" style="margin:0">
+            <h4 class="sub-label" style="margin-top:0">Jerarquía, feedback y responsividad</h4>
+            <ul class="clean-list">
+              <li><strong>Primario:</strong> <em>Generar</em>, <em>Validar</em>, <em>Descargar</em>. <strong>Secundario:</strong> <em>Copiar</em>, <em>Limpiar</em>, <em>Cargar plantilla</em>.</li>
+              <li>Feedback instantáneo (<code>¡Copiado!</code>, <code>Descargado ✓</code>) y errores con causa + solución.</li>
+              <li>Layout adaptativo de <strong>2 columnas</strong> en escritorio a <strong>1 columna</strong> en móvil con pestañas scrollables.</li>
+            </ul>
+          </div>
+        </div>
+      </details>
     </section>
   </main>
 
