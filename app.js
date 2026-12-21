@@ -765,6 +765,18 @@ function routeApp() {
   if (path === "/herramientas" || path === "/tools") {
     document.querySelector('.nav-tab[data-tab="tools"]')?.classList.add("active");
     toolsSec.classList.add("active");
+    ensureHttpBuilderMounted();
+    const qTool = query.get("tool");
+    const qFlow = query.get("flow");
+    const qEp = query.get("ep");
+    if (qTool) {
+      activateToolTab(qTool);
+    }
+    if (qFlow || qEp) {
+      applyHttpBuilderPreset(qFlow || builderState.flow, qEp || null, true);
+    } else if (appState.activeTool === "builder") {
+      renderHttpBuilder();
+    }
     return;
   }
 
@@ -2019,6 +2031,13 @@ window.openLab = function (labId) {
   appState.labViewMode = "detail";
   appState.detailTab = "action";
   appState.showPostmanBox = false;
+  const st = appState.labs[labId];
+  const steps = getLabSteps(labId);
+  const selected = steps.find((s) => s.num === st.selectedStep);
+  const firstPending = steps.find((s) => s.unlocked && !s.done);
+  if (firstPending && (!selected || selected.done)) {
+    st.selectedStep = firstPending.num;
+  }
   saveLabState();
   routeApp();
   if (!hasSeenMission(labId)) {
@@ -2088,11 +2107,20 @@ function renderLabDetail() {
   const sHintLvl = appState.stepHints[sHintKey] || 0;
   const pmStr = JSON.stringify(currentStep.postman, null, 2);
 
+  const pendingStep = steps.find((s) => s.unlocked && !s.done);
   const goalText = currentStep.goal || `Completa este paso (${currentStep.title}) para avanzar en el flujo.`;
+  const statusSuffix =
+    currentStep.done && pendingStep
+      ? ` <span class="badge badge-blue" style="margin-left:0.35rem">Completado · Siguiente pendiente: Paso ${pendingStep.num} (${escapeHtml(pendingStep.title)})</span>`
+      : "";
+  const builderEp = mapLabStepToBuilderEp(labId, currentStep.num);
   const stepBanner = `
     <div class="step-goal-banner">
-      <p class="step-goal-text"><strong>Paso ${currentStep.num}:</strong> ${escapeHtml(goalText)}</p>
-      <button class="btn btn-secondary btn-sm" type="button" data-action="open-guide" data-lab-id="${labId}">Ver guía</button>
+      <p class="step-goal-text"><strong>Paso ${currentStep.num} · ${escapeHtml(currentStep.title)}:</strong> ${escapeHtml(goalText)}${statusSuffix}</p>
+      <div class="step-goal-actions">
+        <button class="btn btn-secondary btn-sm" type="button" data-action="open-builder" data-lab-id="${labId}" data-builder-ep="${builderEp}">Abrir en Constructor</button>
+        <button class="btn btn-secondary btn-sm" type="button" data-action="open-guide" data-lab-id="${labId}">Ver guía</button>
+      </div>
     </div>`;
 
   const mainPanel = currentStep.unlocked
@@ -2389,6 +2417,9 @@ document.addEventListener("click", (e) => {
   if (action === "open-lab" && labId) return openLab(labId);
   if (action === "open-instructions" && labId) return openMissionModal(labId);
   if (action === "open-guide" && labId) return openGuideDrawer(labId);
+  if (action === "open-builder" && labId) {
+    return openLabStepInBuilder(labId, actionEl.dataset.builderEp || "");
+  }
   if (action === "toggle-hints") return toggleLabHintsDrawer();
   if (action === "expand-diagram" && guideId) return openExpandedDiagram(guideId);
   if (action === "back-to-labs") return backToLabsGrid();
@@ -2409,13 +2440,11 @@ document.addEventListener("DOMContentLoaded", () => {
     applyTheme(cur === "light" ? "dark" : "light");
   });
 
-  document.querySelectorAll(".tool-pill").forEach((pill) => {
-    pill.addEventListener("click", () => {
-      document.querySelectorAll(".tool-pill").forEach((p) => p.classList.remove("active"));
-      document.querySelectorAll(".tool-panel").forEach((p) => p.classList.remove("active"));
-      pill.classList.add("active");
-      appState.activeTool = pill.dataset.tool;
-      document.getElementById(`tool-panel-${pill.dataset.tool}`)?.classList.add("active");
+  document.querySelectorAll(".tools-nav").forEach((nav) => {
+    nav.addEventListener("click", (e) => {
+      const pill = e.target.closest(".tool-pill[data-tool]");
+      if (!pill) return;
+      activateToolTab(pill.dataset.tool);
     });
   });
 
@@ -2575,6 +2604,692 @@ function renderCurlTool() {
     }
   });
 
+  ensureHttpBuilderMounted();
   loadStudentFromStorage();
   routeApp();
 });
+
+/* ---------- Constructor HTTP (Postman / cURL) ---------- */
+const BUILDER_FLOWS = {
+  pkce: { label: "1. Authorization Code + PKCE", endpoints: ["authorize", "token", "refresh", "profile", "products"] },
+  authcode: { label: "2. Authorization Code (Confidencial)", endpoints: ["authorize", "token", "refresh", "profile", "products"] },
+  m2m: { label: "3. Client Credentials (M2M)", endpoints: ["token", "products", "profile"] },
+  device: { label: "4. Device Code (RFC 8628)", endpoints: ["device_code", "token", "refresh", "profile", "products"] },
+  implicit: { label: "5. Implicit (Deprecated)", endpoints: ["authorize", "profile", "products"] },
+  ropc: { label: "6. Resource Owner Password (Deprecated)", endpoints: ["token", "refresh", "profile", "products"] },
+};
+
+const BUILDER_ENDPOINT_META = {
+  authorize: { label: "GET /authorize", method: "GET", server: "auth", path: "authorize" },
+  device_code: { label: "POST /device/code", method: "POST", server: "auth", path: "device/code" },
+  token: { label: "POST /token", method: "POST", server: "auth", path: "token" },
+  refresh: { label: "POST /refresh", method: "POST", server: "auth", path: "refresh" },
+  profile: { label: "GET /api/profile", method: "GET", server: "resource", path: "api/profile" },
+  products: { label: "GET /api/products", method: "GET", server: "resource", path: "api/products" },
+};
+
+const builderState = {
+  flow: "pkce",
+  endpoint: "authorize",
+  env: "local",
+  method: "GET",
+  url: "http://127.0.0.1:8000/authorize",
+  activeEditorTab: "params",
+  activeExportTab: "curl",
+  params: [],
+  authType: "none",
+  bearerToken: "",
+  basicUser: "",
+  basicPass: "",
+  headers: [],
+  bodyMode: "none",
+  bodyRows: [],
+  bodyJson: "",
+};
+
+function mapLabStepToBuilderEp(labId, stepNum) {
+  const n = Number(stepNum) || 1;
+  if (labId === "pkce") {
+    if (n <= 3) return "authorize";
+    if (n === 4) return "token";
+    if (n === 5) return "refresh";
+    return "profile";
+  }
+  if (labId === "authcode") {
+    if (n <= 2) return "authorize";
+    if (n === 3) return "token";
+    if (n === 4) return "refresh";
+    return "profile";
+  }
+  if (labId === "m2m") return n <= 2 ? "token" : "products";
+  if (labId === "device") {
+    if (n <= 3) return "device_code";
+    if (n <= 5) return "token";
+    return "profile";
+  }
+  if (labId === "implicit") return n <= 3 ? "authorize" : "profile";
+  if (labId === "ropc") return n <= 3 ? "token" : "profile";
+  return "authorize";
+}
+
+function getBuilderBaseUrl(endpoint, env) {
+  const meta = BUILDER_ENDPOINT_META[endpoint] || BUILDER_ENDPOINT_META.authorize;
+  if (env === "web") {
+    return `${window.location.origin}${appUrl(meta.path)}`;
+  }
+  const host = meta.server === "resource" ? "http://127.0.0.1:8001" : "http://127.0.0.1:8000";
+  return `${host}/${meta.path}`;
+}
+
+function getBuilderRedirectUri(env) {
+  if (env === "web") return `${window.location.origin}${appUrl("callback")}`;
+  return "http://127.0.0.1:8000/callback";
+}
+
+function getBuilderTemplate(flow, endpoint, env) {
+  const redirect = getBuilderRedirectUri(env);
+  if (endpoint === "authorize") {
+    const cidMap = { pkce: "lab-pkce-client", authcode: "lab-web-client", implicit: "lab-implicit-client" };
+    const rtype = flow === "implicit" ? "token" : "code";
+    const rows = [
+      { enabled: true, key: "response_type", value: rtype },
+      { enabled: true, key: "client_id", value: cidMap[flow] || "lab-pkce-client" },
+      { enabled: true, key: "redirect_uri", value: redirect },
+      { enabled: true, key: "scope", value: "profile:read products:read" },
+      { enabled: true, key: "state", value: "<STATE_ALEATORIO>" },
+    ];
+    if (flow === "pkce") {
+      rows.push({ enabled: true, key: "code_challenge", value: "<CODE_CHALLENGE_S256>" });
+      rows.push({ enabled: true, key: "code_challenge_method", value: "S256" });
+    }
+    return { activeEditorTab: "params", params: rows, authType: "none", headers: [], bodyMode: "none", bodyRows: [], bodyJson: "" };
+  }
+  if (endpoint === "device_code") {
+    return {
+      activeEditorTab: "body",
+      params: [],
+      authType: "none",
+      headers: [{ enabled: true, key: "Content-Type", value: "application/x-www-form-urlencoded" }],
+      bodyMode: "urlencoded",
+      bodyRows: [
+        { enabled: true, key: "client_id", value: "lab-device-client" },
+        { enabled: true, key: "scope", value: "profile:read products:read" },
+      ],
+      bodyJson: "",
+    };
+  }
+  if (endpoint === "token") {
+    let bodyRows = [];
+    if (flow === "pkce") {
+      bodyRows = [
+        { enabled: true, key: "grant_type", value: "authorization_code" },
+        { enabled: true, key: "client_id", value: "lab-pkce-client" },
+        { enabled: true, key: "code", value: "<CODE_DEL_CALLBACK>" },
+        { enabled: true, key: "redirect_uri", value: redirect },
+        { enabled: true, key: "code_verifier", value: "<CODE_VERIFIER>" },
+      ];
+    } else if (flow === "authcode") {
+      bodyRows = [
+        { enabled: true, key: "grant_type", value: "authorization_code" },
+        { enabled: true, key: "client_id", value: "lab-web-client" },
+        { enabled: true, key: "client_secret", value: "lab-web-secret" },
+        { enabled: true, key: "code", value: "<CODE_DEL_CALLBACK>" },
+        { enabled: true, key: "redirect_uri", value: redirect },
+      ];
+    } else if (flow === "m2m") {
+      bodyRows = [
+        { enabled: true, key: "grant_type", value: "client_credentials" },
+        { enabled: true, key: "client_id", value: "lab-m2m-client" },
+        { enabled: true, key: "client_secret", value: "lab-m2m-secret" },
+        { enabled: true, key: "scope", value: "products:read" },
+      ];
+    } else if (flow === "device") {
+      bodyRows = [
+        { enabled: true, key: "grant_type", value: "urn:ietf:params:oauth:grant-type:device_code" },
+        { enabled: true, key: "client_id", value: "lab-device-client" },
+        { enabled: true, key: "device_code", value: "<DEVICE_CODE>" },
+      ];
+    } else if (flow === "ropc") {
+      bodyRows = [
+        { enabled: true, key: "grant_type", value: "password" },
+        { enabled: true, key: "client_id", value: "lab-ropc-client" },
+        { enabled: true, key: "username", value: "<USERNAME>" },
+        { enabled: true, key: "password", value: "<SHA256_PASSWORD>" },
+        { enabled: true, key: "scope", value: "profile:read products:read" },
+      ];
+    }
+    return {
+      activeEditorTab: "body",
+      params: [],
+      authType: "none",
+      headers: [{ enabled: true, key: "Content-Type", value: "application/x-www-form-urlencoded" }],
+      bodyMode: "urlencoded",
+      bodyRows,
+      bodyJson: "",
+    };
+  }
+  if (endpoint === "refresh") {
+    return {
+      activeEditorTab: "body",
+      params: [],
+      authType: "none",
+      headers: [{ enabled: true, key: "Content-Type", value: "application/json" }],
+      bodyMode: "json",
+      bodyRows: [],
+      bodyJson: JSON.stringify({ refresh_token: "<REFRESH_TOKEN>" }, null, 2),
+    };
+  }
+  return {
+    activeEditorTab: "auth",
+    params: [],
+    authType: "bearer",
+    bearerToken: "<ACCESS_TOKEN_JWT>",
+    headers: [],
+    bodyMode: "none",
+    bodyRows: [],
+    bodyJson: "",
+  };
+}
+
+function applyHttpBuilderPreset(flow, endpoint, loadTemplate = false) {
+  if (!BUILDER_FLOWS[flow]) flow = "pkce";
+  builderState.flow = flow;
+  const allowed = BUILDER_FLOWS[flow].endpoints;
+  if (!endpoint || !allowed.includes(endpoint)) {
+    endpoint = allowed[0];
+  }
+  builderState.endpoint = endpoint;
+  const meta = BUILDER_ENDPOINT_META[endpoint] || BUILDER_ENDPOINT_META.authorize;
+  builderState.method = meta.method;
+  builderState.url = getBuilderBaseUrl(endpoint, builderState.env);
+
+  if (loadTemplate) {
+    const tpl = getBuilderTemplate(flow, endpoint, builderState.env);
+    builderState.activeEditorTab = tpl.activeEditorTab;
+    builderState.params = tpl.params;
+    builderState.authType = tpl.authType;
+    if (tpl.bearerToken !== undefined) builderState.bearerToken = tpl.bearerToken;
+    builderState.headers = tpl.headers;
+    builderState.bodyMode = tpl.bodyMode;
+    builderState.bodyRows = tpl.bodyRows;
+    builderState.bodyJson = tpl.bodyJson;
+  } else {
+    builderState.activeEditorTab = meta.method === "GET" ? (endpoint === "authorize" ? "params" : "auth") : "body";
+    if (builderState.headers.length === 0 && meta.method === "POST") {
+      builderState.headers = [{ enabled: true, key: "Content-Type", value: "application/x-www-form-urlencoded" }];
+    }
+    if (meta.method === "GET" && (endpoint === "profile" || endpoint === "products")) {
+      builderState.authType = "bearer";
+    }
+  }
+  renderHttpBuilder();
+}
+
+function ensureHttpBuilderMounted() {
+  const nav = document.querySelector("#tab-tools .tools-nav");
+  const tabTools = document.getElementById("tab-tools");
+  if (!nav || !tabTools) return;
+  if (!nav.querySelector('.tool-pill[data-tool="builder"]')) {
+    const btn = document.createElement("button");
+    btn.className = "tool-pill";
+    btn.dataset.tool = "builder";
+    btn.type = "button";
+    btn.textContent = "Constructor HTTP (Postman / cURL)";
+    const pkcePill = nav.querySelector('.tool-pill[data-tool="pkce"]');
+    if (pkcePill && pkcePill.nextSibling) nav.insertBefore(btn, pkcePill.nextSibling);
+    else nav.appendChild(btn);
+  }
+  if (!document.getElementById("tool-panel-builder")) {
+    const art = document.createElement("article");
+    art.id = "tool-panel-builder";
+    art.className = "tool-panel card";
+    tabTools.appendChild(art);
+  }
+}
+
+function activateToolTab(toolName) {
+  ensureHttpBuilderMounted();
+  document.querySelectorAll("#tab-tools .tool-pill").forEach((p) => {
+    p.classList.toggle("active", p.dataset.tool === toolName);
+  });
+  document.querySelectorAll("#tab-tools .tool-panel").forEach((p) => {
+    p.classList.toggle("active", p.id === `tool-panel-${toolName}`);
+  });
+  appState.activeTool = toolName;
+  if (toolName === "builder") renderHttpBuilder();
+}
+
+window.openLabStepInBuilder = function (labId, ep) {
+  const flow = LAB_TO_GUIDE_MAP[labId] || "pkce";
+  const endpoint = ep || mapLabStepToBuilderEp(labId, appState.labs[labId]?.selectedStep || 1);
+  if (document.getElementById("tab-tools")) {
+    document.querySelectorAll(".nav-tab[data-nav-route]").forEach((a) => a.classList.remove("active"));
+    document.querySelector('.nav-tab[data-tab="tools"]')?.classList.add("active");
+    document.getElementById("tab-labs")?.classList.remove("active");
+    document.getElementById("tab-guides")?.classList.remove("active");
+    document.getElementById("tab-endpoint")?.classList.remove("active");
+    document.getElementById("tab-tools")?.classList.add("active");
+    activateToolTab("builder");
+    applyHttpBuilderPreset(flow, endpoint, false);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  } else {
+    window.location.href = appUrl(`herramientas?tool=builder&flow=${encodeURIComponent(flow)}&ep=${encodeURIComponent(endpoint)}`);
+  }
+};
+
+function computeBuilderFullUrl() {
+  const base = (builderState.url || "").trim();
+  const activeParams = builderState.params.filter((p) => p.enabled && p.key.trim());
+  if (!activeParams.length) return base;
+  const qs = activeParams
+    .map((p) => `${encodeURIComponent(p.key.trim())}=${encodeURIComponent(p.value || "")}`)
+    .join("&");
+  return base.includes("?") ? `${base}&${qs}` : `${base}?${qs}`;
+}
+
+function computeBuilderHeaders() {
+  const list = builderState.headers
+    .filter((h) => h.enabled && h.key.trim())
+    .map((h) => ({ key: h.key.trim(), value: h.value || "" }));
+  if (builderState.authType === "bearer") {
+    const cleanTok = (builderState.bearerToken || "").trim().replace(/^Bearer\s+/i, "");
+    if (cleanTok) {
+      const idx = list.findIndex((h) => h.key.toLowerCase() === "authorization");
+      const val = `Bearer ${cleanTok}`;
+      if (idx >= 0) list[idx].value = val;
+      else list.unshift({ key: "Authorization", value: val });
+    }
+  } else if (builderState.authType === "basic") {
+    const u = builderState.basicUser || "";
+    const p = builderState.basicPass || "";
+    if (u || p) {
+      const b64 = btoa(unescape(encodeURIComponent(`${u}:${p}`)));
+      const idx = list.findIndex((h) => h.key.toLowerCase() === "authorization");
+      const val = `Basic ${b64}`;
+      if (idx >= 0) list[idx].value = val;
+      else list.unshift({ key: "Authorization", value: val });
+    }
+  }
+  return list;
+}
+
+function generateBuilderExports() {
+  const fullUrl = computeBuilderFullUrl();
+  const headers = computeBuilderHeaders();
+  const method = builderState.method || "GET";
+  const bodyRows = builderState.bodyRows.filter((r) => r.enabled && r.key.trim());
+
+  // 1. cURL
+  const curlLines = [`curl -X ${method} "${fullUrl}"`];
+  headers.forEach((h) => {
+    curlLines.push(`  -H "${h.key}: ${h.value}"`);
+  });
+  if (method !== "GET" && builderState.bodyMode === "urlencoded") {
+    bodyRows.forEach((r) => {
+      curlLines.push(`  --data-urlencode "${r.key.trim()}=${r.value || ""}"`);
+    });
+  } else if (method !== "GET" && builderState.bodyMode === "json" && builderState.bodyJson.trim()) {
+    const single = builderState.bodyJson.trim().replace(/\n/g, " ").replace(/'/g, "'\\''");
+    curlLines.push(`  -d '${single}'`);
+  }
+  const curlStr = curlLines.join(" \\\n");
+
+  // 2. Postman 4-line guide
+  let pmAuth = "Type: No Auth";
+  if (builderState.authType === "bearer") pmAuth = "Type: Bearer Token → pega solo el JWT (ej. eyJ...) sin escribir 'Bearer'";
+  else if (builderState.authType === "basic") pmAuth = `Type: Basic Auth → Username: ${builderState.basicUser || "<client_id>"} | Password: ${builderState.basicPass ? "••••••" : "<secret>"}`;
+
+  let pmBody = "Body: none";
+  let pmBodyCopy = "";
+  if (method !== "GET" && builderState.bodyMode === "urlencoded") {
+    const pairs = bodyRows.map((r) => `${r.key.trim()}=${r.value || ""}`).join("\n");
+    pmBody = `Body: x-www-form-urlencoded (${bodyRows.length} campo(s))`;
+    pmBodyCopy = pairs;
+  } else if (method !== "GET" && builderState.bodyMode === "json") {
+    pmBody = "Body: raw → JSON";
+    pmBodyCopy = builderState.bodyJson;
+  }
+  const pmHeaders = headers.length ? headers.map((h) => `${h.key}: ${h.value}`).join(" | ") : "Ninguno adicional";
+
+  // 3. Python requests
+  const pyLines = ["import requests", ""];
+  const fn = method.toLowerCase();
+  const hdrObj = {};
+  headers.forEach((h) => {
+    hdrObj[h.key] = h.value;
+  });
+  const pyArgs = [`"${builderState.url.trim()}"`];
+  const activeParams = builderState.params.filter((p) => p.enabled && p.key.trim());
+  if (activeParams.length) {
+    const pObj = {};
+    activeParams.forEach((p) => { pObj[p.key.trim()] = p.value || ""; });
+    pyArgs.push(`params=${JSON.stringify(pObj, null, 2)}`);
+  }
+  if (Object.keys(hdrObj).length) {
+    pyArgs.push(`headers=${JSON.stringify(hdrObj, null, 2)}`);
+  }
+  if (method !== "GET" && builderState.bodyMode === "urlencoded" && bodyRows.length) {
+    const dObj = {};
+    bodyRows.forEach((r) => { dObj[r.key.trim()] = r.value || ""; });
+    pyArgs.push(`data=${JSON.stringify(dObj, null, 2)}`);
+  } else if (method !== "GET" && builderState.bodyMode === "json" && builderState.bodyJson.trim()) {
+    pyArgs.push(`json=${builderState.bodyJson.trim()}`);
+  }
+  pyLines.push(`resp = requests.${fn}(\n  ${pyArgs.join(",\n  ")}\n)`);
+  pyLines.push("print(resp.status_code, resp.text)");
+  const pyStr = pyLines.join("\n");
+
+  return { fullUrl, curlStr, pmAuth, pmHeaders, pmBody, pmBodyCopy, pyStr };
+}
+
+function updateBuilderOutputOnly() {
+  const outEl = document.getElementById("builder-export-area");
+  if (!outEl) return;
+  const ex = generateBuilderExports();
+  let contentHtml = "";
+  if (builderState.activeExportTab === "curl") {
+    contentHtml = `
+      <div class="field-head">
+        <span class="sub-label" style="margin:0">Comando cURL listo para terminal</span>
+        <button class="btn-copy" type="button" ${registerCopy(ex.curlStr)}>Copiar cURL</button>
+      </div>
+      <pre>${escapeHtml(ex.curlStr)}</pre>`;
+  } else if (builderState.activeExportTab === "postman") {
+    contentHtml = `
+      <div class="pm-guide-box">
+        <div class="pm-guide-row"><strong>1. Method & URL:</strong> <code>${escapeHtml(builderState.method)}</code> <code>${escapeHtml(ex.fullUrl)}</code></div>
+        <div class="pm-guide-row"><strong>2. Authorization:</strong> ${escapeHtml(ex.pmAuth)}</div>
+        <div class="pm-guide-row"><strong>3. Headers:</strong> <code>${escapeHtml(ex.pmHeaders)}</code></div>
+        <div class="pm-guide-row"><strong>4. Body:</strong> ${escapeHtml(ex.pmBody)}</div>
+      </div>
+      <div class="inline-row" style="margin-top:0.65rem;margin-bottom:0">
+        <button class="btn btn-secondary btn-sm" type="button" ${registerCopy(ex.fullUrl)}>Copiar URL completa</button>
+        ${ex.pmBodyCopy ? `<button class="btn btn-secondary btn-sm" type="button" ${registerCopy(ex.pmBodyCopy)}>Copiar Body</button>` : ""}
+      </div>`;
+  } else {
+    contentHtml = `
+      <div class="field-head">
+        <span class="sub-label" style="margin:0">Python (requests)</span>
+        <button class="btn-copy" type="button" ${registerCopy(ex.pyStr)}>Copiar Python</button>
+      </div>
+      <pre>${escapeHtml(ex.pyStr)}</pre>`;
+  }
+  outEl.innerHTML = contentHtml;
+}
+
+function renderHttpBuilder() {
+  const panel = document.getElementById("tool-panel-builder");
+  if (!panel) return;
+
+  const flowOptions = Object.entries(BUILDER_FLOWS)
+    .map(([k, v]) => `<option value="${k}" ${builderState.flow === k ? "selected" : ""}>${escapeHtml(v.label)}</option>`)
+    .join("");
+
+  const epList = BUILDER_FLOWS[builderState.flow]?.endpoints || ["authorize"];
+  const epOptions = epList
+    .map((ep) => `<option value="${ep}" ${builderState.endpoint === ep ? "selected" : ""}>${escapeHtml(BUILDER_ENDPOINT_META[ep].label)}</option>`)
+    .join("");
+
+  const renderKvTable = (rows, kind) => `
+    <table class="kv-table">
+      <thead><tr><th style="width:32px"></th><th>Key</th><th>Value</th><th style="width:34px"></th></tr></thead>
+      <tbody>
+        ${rows
+          .map(
+            (r, idx) => `
+          <tr>
+            <td><input type="checkbox" ${r.enabled ? "checked" : ""} data-b-kv-toggle="${kind}:${idx}" /></td>
+            <td><input type="text" value="${escapeHtml(r.key)}" placeholder="key" data-b-kv-key="${kind}:${idx}" /></td>
+            <td><input type="text" value="${escapeHtml(r.value)}" placeholder="value" data-b-kv-val="${kind}:${idx}" /></td>
+            <td><button class="btn-icon-del" type="button" title="Eliminar" data-b-kv-del="${kind}:${idx}">×</button></td>
+          </tr>`
+          )
+          .join("")}
+      </tbody>
+    </table>
+    <button class="btn btn-secondary btn-sm" type="button" data-b-kv-add="${kind}" style="margin-top:0.45rem">+ Agregar</button>`;
+
+  let editorTabHtml = "";
+  if (builderState.activeEditorTab === "params") {
+    editorTabHtml = renderKvTable(builderState.params, "params");
+  } else if (builderState.activeEditorTab === "auth") {
+    editorTabHtml = `
+      <div class="field-group" style="margin-top:0">
+        <label for="b-auth-type">Tipo de Authorization</label>
+        <select id="b-auth-type">
+          <option value="none" ${builderState.authType === "none" ? "selected" : ""}>No Auth</option>
+          <option value="bearer" ${builderState.authType === "bearer" ? "selected" : ""}>Bearer Token</option>
+          <option value="basic" ${builderState.authType === "basic" ? "selected" : ""}>Basic Auth</option>
+        </select>
+      </div>
+      ${
+        builderState.authType === "bearer"
+          ? `<div class="field-group"><label for="b-auth-bearer">Token (pega solo <code>eyJ...</code>; no escribas <code>Bearer</code>)</label><input id="b-auth-bearer" type="text" value="${escapeHtml(builderState.bearerToken)}" placeholder="eyJhbGciOiJIUzI1NiIs..." /></div>`
+          : builderState.authType === "basic"
+          ? `<div class="two-col-equal"><div class="field-group"><label for="b-auth-bu">Username / client_id</label><input id="b-auth-bu" type="text" value="${escapeHtml(builderState.basicUser)}" /></div><div class="field-group"><label for="b-auth-bp">Password / client_secret</label><input id="b-auth-bp" type="text" value="${escapeHtml(builderState.basicPass)}" /></div></div>`
+          : `<p class="muted" style="font-size:0.82rem;margin:0.4rem 0 0">Sin cabecera Authorization automática.</p>`
+      }`;
+  } else if (builderState.activeEditorTab === "headers") {
+    editorTabHtml = renderKvTable(builderState.headers, "headers");
+  } else {
+    editorTabHtml = `
+      <div class="inline-row" style="margin-bottom:0.6rem">
+        <label style="font-size:0.82rem"><input type="radio" name="b-body-mode" value="none" ${builderState.bodyMode === "none" ? "checked" : ""} /> none</label>
+        <label style="font-size:0.82rem"><input type="radio" name="b-body-mode" value="urlencoded" ${builderState.bodyMode === "urlencoded" ? "checked" : ""} /> x-www-form-urlencoded</label>
+        <label style="font-size:0.82rem"><input type="radio" name="b-body-mode" value="json" ${builderState.bodyMode === "json" ? "checked" : ""} /> raw JSON</label>
+        ${builderState.bodyMode === "json" ? `<button class="btn btn-secondary btn-sm" type="button" id="b-fmt-json">Formatear JSON</button>` : ""}
+      </div>
+      ${
+        builderState.bodyMode === "urlencoded"
+          ? renderKvTable(builderState.bodyRows, "body")
+          : builderState.bodyMode === "json"
+          ? `<textarea id="b-body-json" rows="5" placeholder='{"refresh_token": "..."}'>${escapeHtml(builderState.bodyJson)}</textarea>`
+          : `<p class="muted" style="font-size:0.82rem;margin:0">Esta petición no envía cuerpo (Body).</p>`
+      }`;
+  }
+
+  const mCls = builderState.method === "GET" ? "method-get" : "method-post";
+
+  panel.innerHTML = `
+    <div class="card-head" style="margin-bottom:0.75rem">
+      <div>
+        <h2>Constructor HTTP (Postman / cURL)</h2>
+        <p class="muted">Arma manualmente o carga una plantilla para copiar en Postman, cURL o Python.</p>
+      </div>
+    </div>
+
+    <div class="builder-top-bar">
+      <div class="field-group" style="margin:0">
+        <label for="b-flow">Flujo</label>
+        <select id="b-flow">${flowOptions}</select>
+      </div>
+      <div class="field-group" style="margin:0">
+        <label for="b-ep">Paso / Endpoint</label>
+        <select id="b-ep">${epOptions}</select>
+      </div>
+      <div class="field-group" style="margin:0">
+        <label for="b-env">Entorno</label>
+        <select id="b-env">
+          <option value="local" ${builderState.env === "local" ? "selected" : ""}>Local (:8000 / :8001)</option>
+          <option value="web" ${builderState.env === "web" ? "selected" : ""}>Web (GitHub Pages)</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="builder-grid">
+      <div class="builder-pane">
+        <div class="builder-url-bar">
+          <select id="b-method" class="builder-method-sel ${mCls}">
+            <option value="GET" ${builderState.method === "GET" ? "selected" : ""}>GET</option>
+            <option value="POST" ${builderState.method === "POST" ? "selected" : ""}>POST</option>
+          </select>
+          <input id="b-url" type="text" value="${escapeHtml(builderState.url)}" />
+        </div>
+
+        <div class="inline-row" style="margin:0.65rem 0">
+          <button class="btn btn-secondary btn-sm" type="button" id="b-load-tpl">Cargar plantilla del paso</button>
+          <button class="btn btn-secondary btn-sm" type="button" id="b-load-student">Traer mis datos de estudiante</button>
+        </div>
+
+        <div class="builder-tabs" role="tablist">
+          <button class="builder-tab ${builderState.activeEditorTab === "params" ? "active" : ""}" type="button" data-b-etab="params">Params (${builderState.params.filter((p) => p.enabled && p.key).length})</button>
+          <button class="builder-tab ${builderState.activeEditorTab === "auth" ? "active" : ""}" type="button" data-b-etab="auth">Auth</button>
+          <button class="builder-tab ${builderState.activeEditorTab === "headers" ? "active" : ""}" type="button" data-b-etab="headers">Headers (${builderState.headers.filter((h) => h.enabled && h.key).length})</button>
+          <button class="builder-tab ${builderState.activeEditorTab === "body" ? "active" : ""}" type="button" data-b-etab="body">Body</button>
+        </div>
+
+        <div class="builder-tab-body">${editorTabHtml}</div>
+      </div>
+
+      <div class="builder-pane">
+        <div class="builder-tabs" role="tablist">
+          <button class="builder-tab ${builderState.activeExportTab === "curl" ? "active" : ""}" type="button" data-b-xtab="curl">cURL</button>
+          <button class="builder-tab ${builderState.activeExportTab === "postman" ? "active" : ""}" type="button" data-b-xtab="postman">Para Postman</button>
+          <button class="builder-tab ${builderState.activeExportTab === "python" ? "active" : ""}" type="button" data-b-xtab="python">Python (requests)</button>
+        </div>
+        <div id="builder-export-area" class="builder-export-area"></div>
+      </div>
+    </div>
+  `;
+
+  updateBuilderOutputOnly();
+  bindBuilderEvents(panel);
+}
+
+function bindBuilderEvents(panel) {
+  panel.querySelector("#b-flow")?.addEventListener("change", (e) => {
+    applyHttpBuilderPreset(e.target.value, null, false);
+  });
+  panel.querySelector("#b-ep")?.addEventListener("change", (e) => {
+    applyHttpBuilderPreset(builderState.flow, e.target.value, false);
+  });
+  panel.querySelector("#b-env")?.addEventListener("change", (e) => {
+    builderState.env = e.target.value === "web" ? "web" : "local";
+    builderState.url = getBuilderBaseUrl(builderState.endpoint, builderState.env);
+    builderState.params.forEach((p) => {
+      if (p.key === "redirect_uri") p.value = getBuilderRedirectUri(builderState.env);
+    });
+    builderState.bodyRows.forEach((r) => {
+      if (r.key === "redirect_uri") r.value = getBuilderRedirectUri(builderState.env);
+    });
+    renderHttpBuilder();
+  });
+  panel.querySelector("#b-method")?.addEventListener("change", (e) => {
+    builderState.method = e.target.value;
+    renderHttpBuilder();
+  });
+  panel.querySelector("#b-url")?.addEventListener("input", (e) => {
+    builderState.url = e.target.value;
+    updateBuilderOutputOnly();
+  });
+  panel.querySelector("#b-load-tpl")?.addEventListener("click", () => {
+    applyHttpBuilderPreset(builderState.flow, builderState.endpoint, true);
+  });
+  panel.querySelector("#b-load-student")?.addEventListener("click", () => {
+    const stu = getStudent();
+    if (!stu.email || !stu.passwordHash) {
+      return alert("Configura primero tu correo institucional y código único en el botón Estudiante.");
+    }
+    let updated = false;
+    builderState.bodyRows.forEach((r) => {
+      if (r.key === "username") { r.value = stu.username; updated = true; }
+      if (r.key === "password") { r.value = stu.passwordHash; updated = true; }
+      if (r.key === "email") { r.value = stu.email; updated = true; }
+    });
+    if (builderState.authType === "basic") {
+      builderState.basicUser = stu.username;
+      builderState.basicPass = stu.passwordHash;
+      updated = true;
+    }
+    if (!updated) {
+      builderState.params.push({ enabled: true, key: "username", value: stu.username });
+    }
+    renderHttpBuilder();
+  });
+
+  panel.querySelectorAll("[data-b-etab]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      builderState.activeEditorTab = btn.dataset.bEtab;
+      renderHttpBuilder();
+    });
+  });
+  panel.querySelectorAll("[data-b-xtab]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      builderState.activeExportTab = btn.dataset.bXtab;
+      renderHttpBuilder();
+    });
+  });
+
+  const getKvList = (kind) => (kind === "params" ? builderState.params : kind === "headers" ? builderState.headers : builderState.bodyRows);
+  panel.querySelectorAll("[data-b-kv-toggle]").forEach((el) => {
+    el.addEventListener("change", () => {
+      const [kind, idx] = el.dataset.bKvToggle.split(":");
+      getKvList(kind)[Number(idx)].enabled = el.checked;
+      updateBuilderOutputOnly();
+    });
+  });
+  panel.querySelectorAll("[data-b-kv-key]").forEach((el) => {
+    el.addEventListener("input", () => {
+      const [kind, idx] = el.dataset.bKvKey.split(":");
+      getKvList(kind)[Number(idx)].key = el.value;
+      updateBuilderOutputOnly();
+    });
+  });
+  panel.querySelectorAll("[data-b-kv-val]").forEach((el) => {
+    el.addEventListener("input", () => {
+      const [kind, idx] = el.dataset.bKvVal.split(":");
+      getKvList(kind)[Number(idx)].value = el.value;
+      updateBuilderOutputOnly();
+    });
+  });
+  panel.querySelectorAll("[data-b-kv-del]").forEach((el) => {
+    el.addEventListener("click", () => {
+      const [kind, idx] = el.dataset.bKvDel.split(":");
+      getKvList(kind).splice(Number(idx), 1);
+      renderHttpBuilder();
+    });
+  });
+  panel.querySelectorAll("[data-b-kv-add]").forEach((el) => {
+    el.addEventListener("click", () => {
+      getKvList(el.dataset.bKvAdd).push({ enabled: true, key: "", value: "" });
+      renderHttpBuilder();
+    });
+  });
+
+  panel.querySelector("#b-auth-type")?.addEventListener("change", (e) => {
+    builderState.authType = e.target.value;
+    renderHttpBuilder();
+  });
+  panel.querySelector("#b-auth-bearer")?.addEventListener("input", (e) => {
+    builderState.bearerToken = e.target.value;
+    updateBuilderOutputOnly();
+  });
+  panel.querySelector("#b-auth-bu")?.addEventListener("input", (e) => {
+    builderState.basicUser = e.target.value;
+    updateBuilderOutputOnly();
+  });
+  panel.querySelector("#b-auth-bp")?.addEventListener("input", (e) => {
+    builderState.basicPass = e.target.value;
+    updateBuilderOutputOnly();
+  });
+
+  panel.querySelectorAll('input[name="b-body-mode"]').forEach((r) => {
+    r.addEventListener("change", () => {
+      builderState.bodyMode = r.value;
+      renderHttpBuilder();
+    });
+  });
+  panel.querySelector("#b-body-json")?.addEventListener("input", (e) => {
+    builderState.bodyJson = e.target.value;
+    updateBuilderOutputOnly();
+  });
+  panel.querySelector("#b-fmt-json")?.addEventListener("click", () => {
+    try {
+      const parsed = JSON.parse(builderState.bodyJson || "{}");
+      builderState.bodyJson = JSON.stringify(parsed, null, 2);
+      renderHttpBuilder();
+    } catch {
+      alert("El contenido actual no es JSON válido.");
+    }
+  });
+}

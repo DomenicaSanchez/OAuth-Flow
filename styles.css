@@ -1012,3 +1012,136 @@ input:focus, textarea:focus, select:focus {
     grid-template-columns: 1fr;
   }
 }
+
+/* ---------- Constructor HTTP (mini-Postman) ---------- */
+.step-goal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  flex-shrink: 0;
+}
+
+.builder-top-bar {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.65rem;
+  margin-bottom: 0.85rem;
+}
+
+.builder-grid {
+  display: grid;
+  grid-template-columns: 1.15fr 0.95fr;
+  gap: 0.9rem;
+  align-items: start;
+}
+
+.builder-pane {
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 0.85rem;
+  min-width: 0;
+}
+
+.builder-url-bar {
+  display: flex;
+  gap: 0.4rem;
+  align-items: center;
+}
+
+.builder-method-sel {
+  width: auto !important;
+  min-width: 84px;
+  font-family: "JetBrains Mono", monospace;
+  font-weight: 700;
+  font-size: 0.82rem;
+}
+.builder-method-sel.method-get {
+  color: var(--green);
+  border-color: var(--green);
+  background: var(--green-soft);
+}
+.builder-method-sel.method-post {
+  color: var(--amber);
+  border-color: var(--amber);
+  background: var(--amber-soft);
+}
+
+.builder-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 0.5rem;
+  margin-bottom: 0.65rem;
+}
+.builder-tab {
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 600;
+  padding: 0.3rem 0.65rem;
+  border-radius: 7px;
+  cursor: pointer;
+}
+.builder-tab.active {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-color: rgba(59, 130, 246, 0.35);
+}
+
+.kv-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.kv-table th {
+  font-size: 0.72rem;
+  text-align: left;
+  color: var(--muted);
+  padding: 0.25rem 0.3rem;
+}
+.kv-table td {
+  padding: 0.22rem 0.25rem;
+  vertical-align: middle;
+}
+.kv-table input[type="text"] {
+  padding: 0.32rem 0.5rem;
+  font-size: 0.78rem;
+  font-family: "JetBrains Mono", monospace;
+}
+
+.btn-icon-del {
+  background: transparent;
+  border: 1px solid var(--border);
+  color: var(--muted);
+  border-radius: 6px;
+  width: 26px;
+  height: 26px;
+  cursor: pointer;
+  line-height: 1;
+}
+.btn-icon-del:hover {
+  color: var(--red);
+  border-color: var(--red);
+}
+
+.pm-guide-box {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.7rem 0.8rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  font-size: 0.82rem;
+}
+.pm-guide-row {
+  overflow-wrap: anywhere;
+  line-height: 1.45;
+}
+
+@media (max-width: 900px) {
+  .builder-top-bar { grid-template-columns: 1fr; }
+  .builder-grid { grid-template-columns: 1fr; }
+}
