@@ -765,7 +765,25 @@ function routeApp() {
   if (path === "/herramientas" || path === "/tools") {
     document.querySelector('.nav-tab[data-tab="tools"]')?.classList.add("active");
     toolsSec.classList.add("active");
-    ensureHttpBuilderMounted();
+    document.getElementById("btn-dl-postman-col")?.addEventListener("click", () => {
+    downloadJsonFile("oauth_lab.postman_collection.json", buildPostmanCollection());
+  });
+  document.getElementById("btn-dl-postman-env")?.addEventListener("click", () => {
+    downloadJsonFile("oauth_lab.postman_environment.json", buildPostmanEnvironment());
+  });
+
+  document.getElementById("guide-drawer-close")?.addEventListener("click", closeGuideDrawer);
+  document.getElementById("guide-drawer-backdrop")?.addEventListener("click", (e) => {
+    if (e.target.id === "guide-drawer-backdrop") closeGuideDrawer();
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      closeGuideDrawer();
+      closeOAuthModal();
+    }
+  });
+
+  ensureHttpBuilderMounted();
     const qTool = query.get("tool");
     const qFlow = query.get("flow");
     const qEp = query.get("ep");
@@ -2301,25 +2319,107 @@ function buildPostmanEnvironment() {
 
 /* ---------- Herramientas ---------- */
 async function updateShaTool() {
-  const prefix = document.getElementById("tool-sha-prefix").value;
-  const email = document.getElementById("tool-sha-email").value;
-  const codigo = document.getElementById("tool-sha-codigo").value;
-  document.getElementById("tool-sha-output").value = await computeSha256Hex(`${prefix}${email}${codigo}`);
+  const prefix = document.getElementById("tool-sha-prefix")?.value || "DEVSECGR2SW";
+  const email = document.getElementById("tool-sha-email")?.value || "";
+  const codigo = document.getElementById("tool-sha-codigo")?.value || "";
+  const out = document.getElementById("tool-sha-output");
+  if (out) out.value = await computeSha256Hex(`${prefix}${email}${codigo}`);
+}
+
+async function updateFreeShaTool() {
+  const txt = document.getElementById("tool-sha-free-in")?.value ?? "";
+  const out = document.getElementById("tool-sha-free-out");
+  if (out) out.value = txt ? await computeSha256Hex(txt) : "";
+  const sample = txt || "TEXTO";
+  const escSh = sample.replace(/'/g, "'\\''");
+  const escPs = sample.replace(/'/g, "''");
+  const escPy = sample.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+  const lEl = document.getElementById("sha-cmd-linux");
+  const wEl = document.getElementById("sha-cmd-win");
+  const pEl = document.getElementById("sha-cmd-py");
+  if (lEl) lEl.textContent = `printf '%s' '${escSh}' | sha256sum`;
+  if (wEl) wEl.textContent = `$s='${escPs}'; [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes($s))).Replace('-','').ToLower()`;
+  if (pEl) pEl.textContent = `python -c "import hashlib; print(hashlib.sha256('${escPy}'.encode()).hexdigest())"`;
+}
+
+function updateB64Tool() {
+  const mode = document.getElementById("b64-mode")?.value || "b64url-enc";
+  const input = document.getElementById("b64-in")?.value || "";
+  const outEl = document.getElementById("b64-out");
+  if (!outEl) return;
+  if (!input) { outEl.value = ""; return; }
+  try {
+    if (mode === "b64url-enc") {
+      const bytes = new TextEncoder().encode(input);
+      outEl.value = base64UrlEncode(bytes);
+    } else if (mode === "b64-enc") {
+      outEl.value = btoa(unescape(encodeURIComponent(input)));
+    } else {
+      let norm = input.trim();
+      if (mode === "b64url-dec") {
+        norm = norm.replace(/-/g, "+").replace(/_/g, "/");
+        while (norm.length % 4) norm += "=";
+      }
+      outEl.value = decodeURIComponent(escape(atob(norm)));
+    }
+  } catch {
+    outEl.value = "Error: entrada Base64/Base64URL inválida";
+  }
+}
+
+function updateUrlEncTool() {
+  const mode = document.getElementById("urlenc-mode")?.value || "enc";
+  const input = document.getElementById("urlenc-in")?.value || "";
+  const outEl = document.getElementById("urlenc-out");
+  if (!outEl) return;
+  if (!input) { outEl.value = ""; return; }
+  try {
+    outEl.value = mode === "enc" ? encodeURIComponent(input) : decodeURIComponent(input.replace(/\+/g, " "));
+  } catch {
+    outEl.value = "Error: secuencia URL inválida";
+  }
+}
+
+function updateBasicAuthTool() {
+  const cid = document.getElementById("basic-cid")?.value || "";
+  const csec = document.getElementById("basic-csec")?.value || "";
+  const outEl = document.getElementById("basic-out");
+  if (!outEl) return;
+  if (!cid && !csec) { outEl.value = ""; return; }
+  const b64 = btoa(unescape(encodeURIComponent(`${cid}:${csec}`)));
+  outEl.value = `Authorization: Basic ${b64}`;
+}
+
+let jwtCountdownTimer = null;
+function formatDurationSec(totalSec) {
+  const abs = Math.abs(Math.floor(totalSec));
+  const m = Math.floor(abs / 60);
+  const s = abs % 60;
+  return m > 0 ? `${m} min ${s} s` : `${s} s`;
 }
 
 function updateJwtTool() {
-  const token = document.getElementById("tool-jwt-input").value.trim();
+  const token = (document.getElementById("tool-jwt-input")?.value || "").trim();
   const statusEl = document.getElementById("jwt-status-badge");
-  const scopeEl = document.getElementById("jwt-scope-badge");
-  const timesEl = document.getElementById("jwt-times");
+  const typeEl = document.getElementById("jwt-type-val");
+  const cidEl = document.getElementById("jwt-cid-val");
+  const iatEl = document.getElementById("jwt-iat-val");
+  const expEl = document.getElementById("jwt-exp-val");
+  const chipsEl = document.getElementById("jwt-scope-chips");
   const hdrOut = document.getElementById("jwt-header-out");
   const payOut = document.getElementById("jwt-payload-out");
+  if (!statusEl || !hdrOut || !payOut) return;
+
+  if (jwtCountdownTimer) { clearInterval(jwtCountdownTimer); jwtCountdownTimer = null; }
 
   if (!token) {
     statusEl.className = "badge";
     statusEl.textContent = "Esperando token";
-    scopeEl.textContent = "scope: —";
-    timesEl.textContent = "";
+    if (typeEl) typeEl.textContent = "—";
+    if (cidEl) cidEl.textContent = "—";
+    if (iatEl) iatEl.textContent = "—";
+    if (expEl) expEl.textContent = "—";
+    if (chipsEl) chipsEl.innerHTML = `<span class="badge">scope: —</span>`;
     hdrOut.textContent = "{}";
     payOut.textContent = "{}";
     return;
@@ -2331,23 +2431,287 @@ function updateJwtTool() {
     const payload = decodeJwtPart(parts[1]);
     hdrOut.textContent = JSON.stringify(header, null, 2);
     payOut.textContent = JSON.stringify(payload, null, 2);
-    scopeEl.textContent = `scope: ${payload.scope || "(sin scope)"}`;
-    const now = Math.floor(Date.now() / 1000);
+
+    if (typeEl) typeEl.textContent = payload.token_type || payload.type || header.typ || "access";
+    if (cidEl) cidEl.textContent = payload.client_id || payload.azp || payload.aud || "—";
+    if (iatEl) iatEl.textContent = typeof payload.iat === "number" ? new Date(payload.iat * 1000).toLocaleString("es-EC") : "—";
+    if (expEl) expEl.textContent = typeof payload.exp === "number" ? new Date(payload.exp * 1000).toLocaleString("es-EC") : "—";
+
+    if (chipsEl) {
+      const rawScope = String(payload.scope || "").trim();
+      if (!rawScope) {
+        chipsEl.innerHTML = `<span class="badge">(sin scope)</span>`;
+      } else {
+        chipsEl.innerHTML = rawScope.split(/\s+/).map((s) => `<code class="guide-field-chip">${escapeHtml(s)}</code>`).join("");
+      }
+    }
+
+    const updateStatus = () => {
+      const now = Math.floor(Date.now() / 1000);
+      if (typeof payload.exp === "number") {
+        const diff = payload.exp - now;
+        if (diff <= 0) {
+          statusEl.className = "badge badge-red";
+          statusEl.textContent = `Expirado hace ${formatDurationSec(diff)}`;
+        } else {
+          statusEl.className = "badge badge-green";
+          statusEl.textContent = `Vigente: quedan ${formatDurationSec(diff)}`;
+        }
+      } else {
+        statusEl.className = "badge";
+        statusEl.textContent = "Sin exp";
+      }
+    };
+    updateStatus();
     if (typeof payload.exp === "number") {
-      const expired = now >= payload.exp;
-      statusEl.className = expired ? "badge badge-red" : "badge badge-green";
-      statusEl.textContent = expired ? "Expirado" : `Vigente (${payload.exp - now}s)`;
-      timesEl.textContent = `iat: ${payload.iat ? new Date(payload.iat * 1000).toLocaleString("es-EC") : "—"} | exp: ${new Date(payload.exp * 1000).toLocaleString("es-EC")}`;
-    } else {
-      statusEl.className = "badge";
-      statusEl.textContent = "Sin exp";
-      timesEl.textContent = "";
+      jwtCountdownTimer = setInterval(updateStatus, 1000);
     }
   } catch (err) {
     statusEl.className = "badge badge-red";
-    statusEl.textContent = "JWT inválido";
-    timesEl.textContent = err.message;
+    statusEl.textContent = `JWT inválido (${err.message})`;
   }
+}
+
+function renderPkceCli(os = "linux") {
+  const out = document.getElementById("pkce-cli-out");
+  if (!out) return;
+  if (os === "win") {
+    out.textContent = `$bytes = New-Object byte[] 32
+[Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
+$verifier = ([Convert]::ToBase64String($bytes) -replace '\\+','-' -replace '/','_' -replace '=','')
+$hash = [Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::ASCII.GetBytes($verifier))
+$challenge = ([Convert]::ToBase64String($hash) -replace '\\+','-' -replace '/','_' -replace '=','')
+"code_verifier=$verifier"
+"code_challenge=$challenge"`;
+  } else {
+    out.textContent = `python3 -c 'import secrets,hashlib,base64
+v=base64.urlsafe_b64encode(secrets.token_bytes(32)).decode().rstrip("=")
+c=base64.urlsafe_b64encode(hashlib.sha256(v.encode()).digest()).decode().rstrip("=")
+print("code_verifier="+v); print("code_challenge="+c)'`;
+  }
+}
+
+function renderBackendStartCmd(os = "linux") {
+  const out = document.getElementById("backend-start-out");
+  if (!out) return;
+  if (os === "win") {
+    out.textContent = `cd backend_local
+python -m venv .venv
+.\\.venv\\Scripts\\Activate.ps1
+pip install -r requirements.txt
+
+# Terminal 1 (Authorization Server):
+uvicorn auth_server:app --host 127.0.0.1 --port 8000 --reload
+
+# Terminal 2 (Resource Server):
+uvicorn resource_server:app --host 127.0.0.1 --port 8001 --reload`;
+  } else {
+    out.textContent = `cd backend_local
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+
+# Terminal 1 (Authorization Server):
+uvicorn auth_server:app --host 127.0.0.1 --port 8000 --reload
+
+# Terminal 2 (Resource Server):
+uvicorn resource_server:app --host 127.0.0.1 --port 8001 --reload`;
+  }
+}
+
+function renderAutoTestScript(flow = "pkce", lang = "python") {
+  const out = document.getElementById("auto-script-out");
+  if (!out) return;
+  const stu = getStudent();
+  const u = stu.username || "USUARIO";
+  const p = stu.passwordHash || "SHA256_PASSWORD";
+  if (lang === "python") {
+    if (flow === "m2m") {
+      out.textContent = `import requests
+
+tok = requests.post("http://127.0.0.1:8000/token", data={
+    "grant_type": "client_credentials",
+    "client_id": "lab-m2m-client",
+    "client_secret": "lab-m2m-secret",
+    "scope": "products:read",
+}).json()
+print("Token:", tok)
+r = requests.get("http://127.0.0.1:8001/api/products", headers={"Authorization": f"Bearer {tok['access_token']}"})
+print("Products:", r.status_code, r.json())`;
+    } else if (flow === "device") {
+      out.textContent = `import time, requests
+
+dc = requests.post("http://127.0.0.1:8000/device/code", data={"client_id": "lab-device-client", "scope": "profile:read products:read"}).json()
+print("Abre http://127.0.0.1:8000/device e ingresa user_code:", dc["user_code"])
+while True:
+    time.sleep(dc.get("interval", 5))
+    r = requests.post("http://127.0.0.1:8000/token", data={
+        "grant_type": "urn:ietf:params:oauth:grant-type:device_code",
+        "client_id": "lab-device-client",
+        "device_code": dc["device_code"],
+    })
+    if r.status_code == 200:
+        tok = r.json()
+        print("Access Token:", tok["access_token"][:30], "...")
+        print(requests.get("http://127.0.0.1:8001/api/profile", headers={"Authorization": f"Bearer {tok['access_token']}"}).json())
+        break
+    print("Estado:", r.json())`;
+    } else if (flow === "authcode") {
+      out.textContent = `import requests
+
+# 1) Abre en el navegador: http://127.0.0.1:8000/authorize?response_type=code&client_id=lab-web-client&redirect_uri=http://127.0.0.1:8000/callback&scope=profile:read%20products:read&state=st1
+code = input("Pega el code de /callback: ").strip()
+tok = requests.post("http://127.0.0.1:8000/token", data={
+    "grant_type": "authorization_code",
+    "client_id": "lab-web-client",
+    "client_secret": "lab-web-secret",
+    "code": code,
+    "redirect_uri": "http://127.0.0.1:8000/callback",
+}).json()
+print("Profile:", requests.get("http://127.0.0.1:8001/api/profile", headers={"Authorization": f"Bearer {tok['access_token']}"}).json())`;
+    } else {
+      out.textContent = `import secrets, hashlib, base64, urllib.parse, requests
+
+verifier = base64.urlsafe_b64encode(secrets.token_bytes(32)).decode().rstrip("=")
+challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
+qs = urllib.parse.urlencode({
+    "response_type": "code", "client_id": "lab-pkce-client",
+    "redirect_uri": "http://127.0.0.1:8000/callback", "scope": "profile:read products:read",
+    "state": "st123", "code_challenge": challenge, "code_challenge_method": "S256",
+})
+print("1) Abre en navegador:\\nhttp://127.0.0.1:8000/authorize?" + qs)
+code = input("2) Pega el code de /callback: ").strip()
+tok = requests.post("http://127.0.0.1:8000/token", data={
+    "grant_type": "authorization_code", "client_id": "lab-pkce-client",
+    "code": code, "redirect_uri": "http://127.0.0.1:8000/callback", "code_verifier": verifier,
+}).json()
+print("3) Profile:", requests.get("http://127.0.0.1:8001/api/profile", headers={"Authorization": f"Bearer {tok['access_token']}"}).json())
+ref = requests.post("http://127.0.0.1:8000/refresh", json={"refresh_token": tok["refresh_token"]}).json()
+print("4) Refresh OK:", list(ref.keys()))`;
+    }
+  } else if (lang === "bash") {
+    if (flow === "m2m") {
+      out.textContent = `#!/usr/bin/env bash
+TOKEN=$(curl -s -X POST http://127.0.0.1:8000/token -d "grant_type=client_credentials" -d "client_id=lab-m2m-client" -d "client_secret=lab-m2m-secret" -d "scope=products:read" | python3 -c "import sys,json;print(json.load(sys.stdin)['access_token'])")
+curl -s http://127.0.0.1:8001/api/products -H "Authorization: Bearer $TOKEN"`;
+    } else if (flow === "device") {
+      out.textContent = `#!/usr/bin/env bash
+RESP=$(curl -s -X POST http://127.0.0.1:8000/device/code -d "client_id=lab-device-client" -d "scope=profile:read products:read")
+echo "$RESP"
+read -p "Aprueba user_code en /device y presiona Enter..."
+DEVCODE=$(echo "$RESP" | python3 -c "import sys,json;print(json.load(sys.stdin)['device_code'])")
+curl -s -X POST http://127.0.0.1:8000/token -d "grant_type=urn:ietf:params:oauth:grant-type:device_code" -d "client_id=lab-device-client" -d "device_code=$DEVCODE"`;
+    } else {
+      out.textContent = `#!/usr/bin/env bash
+# Abre /authorize en el navegador, inicia sesión (${u}) y copia el code:
+read -p "code: " CODE
+${flow === "pkce" ? 'read -p "code_verifier: " VERIFIER\n' : ""}curl -s -X POST http://127.0.0.1:8000/token \\
+  -d "grant_type=authorization_code" \\
+  -d "client_id=${flow === "pkce" ? "lab-pkce-client" : "lab-web-client"}" \\
+  ${flow === "pkce" ? '-d "code_verifier=$VERIFIER"' : '-d "client_secret=lab-web-secret"'} \\
+  -d "code=$CODE" -d "redirect_uri=http://127.0.0.1:8000/callback"`;
+    }
+  } else {
+    if (flow === "m2m") {
+      out.textContent = `$tok = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8000/token" -Body @{
+  grant_type="client_credentials"; client_id="lab-m2m-client"; client_secret="lab-m2m-secret"; scope="products:read"
+}
+Invoke-RestMethod -Uri "http://127.0.0.1:8001/api/products" -Headers @{ Authorization = "Bearer $($tok.access_token)" }`;
+    } else if (flow === "device") {
+      out.textContent = `$dc = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8000/device/code" -Body @{ client_id="lab-device-client"; scope="profile:read products:read" }
+Write-Host "Abre http://127.0.0.1:8000/device e ingresa: $($dc.user_code)"
+Read-Host "Presiona Enter tras aprobar"
+$tok = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8000/token" -Body @{
+  grant_type="urn:ietf:params:oauth:grant-type:device_code"; client_id="lab-device-client"; device_code=$dc.device_code
+}
+$tok`;
+    } else {
+      out.textContent = `$code = Read-Host "Pega el code de /callback"
+${flow === "pkce" ? '$verifier = Read-Host "Pega code_verifier"\n' : ""}$tok = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8000/token" -Body @{
+  grant_type="authorization_code"; client_id="${flow === "pkce" ? "lab-pkce-client" : "lab-web-client"}"; ${flow === "pkce" ? "code_verifier=$verifier" : 'client_secret="lab-web-secret"'}; code=$code; redirect_uri="http://127.0.0.1:8000/callback"
+}
+Invoke-RestMethod -Uri "http://127.0.0.1:8001/api/profile" -Headers @{ Authorization = "Bearer $($tok.access_token)" }`;
+    }
+  }
+}
+
+const OAUTH_ERROR_DICT = [
+  ["invalid_grant", "El authorization code ya fue usado, expiró, el code_verifier no abre el code_challenge, o el refresh_token es inválido/rotado.", "Genera un nuevo code en /authorize (son de 1 solo uso) y verifica que code_verifier y redirect_uri coincidan exactamente."],
+  ["invalid_client", "client_id o client_secret incorrectos o faltantes en flujo confidencial/M2M.", "Revisa client_id y client_secret (o Basic Auth) según el cliente del laboratorio."],
+  ["invalid_scope", "Se pidió un scope no permitido para ese cliente (ej. profile:read en lab-m2m-client).", "Usa únicamente los scopes permitidos para el cliente (ej. products:read en M2M)."],
+  ["unauthorized_client", "El client_id no está autorizado para ese response_type o grant_type.", "Usa el client_id correcto de cada flujo (ej. lab-pkce-client para PKCE, lab-implicit-client para Implicit)."],
+  ["redirect_uri_mismatch", "La redirect_uri enviada en /token no coincide carácter por carácter con la usada en /authorize.", "Verifica http vs https, puerto y la barra '/' final (ej. /callback vs /callback/)."],
+  ["authorization_pending", "En Device Code, estás haciendo polling en POST /token antes de que el usuario apruebe en /device.", "Abre /device, ingresa el user_code, autentícate y pulsa Autorizar antes de repetir el polling."],
+  ["slow_down", "Hiciste polling en POST /token más rápido que el interval (5 s) indicado por el servidor.", "Espera al menos los segundos de interval antes de volver a enviar POST /token."],
+  ["access_denied", "El usuario rechazó/denegó la solicitud en /authorize o en /device.", "Vuelve a iniciar el flujo y selecciona Autorizar."],
+  ["expired_token", "El device_code o refresh_token superó su tiempo de vida.", "Solicita un nuevo device_code en POST /device/code o vuelve a autenticar."],
+  ["401 Unauthorized", "Falta el header Authorization: Bearer <token>, está mal formado ('Bearer Bearer ...'), expiró o la firma es inválida.", "Envía Authorization: Bearer eyJ... con un access_token vigente (no refresh_token)."],
+  ["403 Forbidden", "El access_token es válido, pero no incluye el scope requerido por el endpoint.", "Solicita el scope necesario (ej. profile:read para /api/profile) y obtén un nuevo token."],
+];
+
+function renderErrorDict(filter = "") {
+  const tbody = document.getElementById("dbg-err-tbody");
+  if (!tbody) return;
+  const q = filter.trim().toLowerCase();
+  const rows = OAUTH_ERROR_DICT.filter(
+    ([err, cause, fix]) => !q || err.toLowerCase().includes(q) || cause.toLowerCase().includes(q) || fix.toLowerCase().includes(q)
+  );
+  tbody.innerHTML = rows.length
+    ? rows
+        .map(
+          ([err, cause, fix]) =>
+            `<tr><td><span class="badge badge-red">${escapeHtml(err)}</span></td><td>${escapeHtml(cause)}</td><td>${escapeHtml(fix)}</td></tr>`
+        )
+        .join("")
+    : `<tr><td colspan="3" class="muted">Sin coincidencias para "${escapeHtml(filter)}".</td></tr>`;
+}
+
+function updateRedirectComparator() {
+  const a = document.getElementById("dbg-redir-a")?.value || "";
+  const b = document.getElementById("dbg-redir-b")?.value || "";
+  const out = document.getElementById("dbg-redir-result");
+  if (!out) return;
+  if (!a && !b) {
+    out.innerHTML = 'Ingresa ambas URLs para detectar diferencias exactas (ej. <code>/</code> final, <code>http</code> vs <code>https</code>, <code>www.</code>).';
+    return;
+  }
+  if (a === b) {
+    out.innerHTML = '<span class="badge badge-green">Coincidencia exacta (carácter por carácter)</span>';
+    return;
+  }
+  let idx = 0;
+  while (idx < a.length && idx < b.length && a[idx] === b[idx]) idx++;
+  const mark = (str) => {
+    const ok = escapeHtml(str.slice(0, idx));
+    const diff = escapeHtml(str.slice(idx)) || "∅ (fin)";
+    return `<code>${ok}<span class="diff-bad">${diff}</span></code>`;
+  };
+  out.innerHTML = `
+    <span class="badge badge-red">Difieren en la posición ${idx + 1}</span>
+    <div style="margin-top:0.35rem;font-size:0.8rem">
+      <div><strong>/authorize:</strong> ${mark(a)}</div>
+      <div><strong>/token:</strong> ${mark(b)}</div>
+    </div>`;
+}
+
+function updateScopeValidator() {
+  const raw = document.getElementById("dbg-scope-in")?.value || "";
+  const out = document.getElementById("dbg-scope-result");
+  if (!out) return;
+  if (!raw.trim()) {
+    out.textContent = "Separados por un espacio simple, sin espacios después de ':'.";
+    return;
+  }
+  if (/:\s+|\s+:/.test(raw)) {
+    out.innerHTML = '<span class="badge badge-red">Error: hay un espacio alrededor de ":" (ej. "products: read" debe ser "products:read")</span>';
+    return;
+  }
+  if (/[,;]/.test(raw)) {
+    out.innerHTML = '<span class="badge badge-red">Error: en OAuth 2.0 los scopes se separan con espacio, no con comas.</span>';
+    return;
+  }
+  const parts = raw.trim().split(/\s+/);
+  out.innerHTML = `<span class="badge badge-green">Formato válido (${parts.length} scope(s))</span> ${parts.map((p) => `<code class="guide-field-chip">${escapeHtml(p)}</code>`).join(" ")}`;
 }
 
 function renderSnippet() {
@@ -2473,6 +2837,15 @@ document.addEventListener("DOMContentLoaded", () => {
 
   document.getElementById("tool-sha-email")?.addEventListener("input", updateShaTool);
   document.getElementById("tool-sha-codigo")?.addEventListener("input", updateShaTool);
+  document.getElementById("tool-sha-free-in")?.addEventListener("input", updateFreeShaTool);
+  document.getElementById("b64-in")?.addEventListener("input", updateB64Tool);
+  document.getElementById("b64-mode")?.addEventListener("change", updateB64Tool);
+  document.getElementById("urlenc-in")?.addEventListener("input", updateUrlEncTool);
+  document.getElementById("urlenc-mode")?.addEventListener("change", updateUrlEncTool);
+  document.getElementById("basic-cid")?.addEventListener("input", updateBasicAuthTool);
+  document.getElementById("basic-csec")?.addEventListener("input", updateBasicAuthTool);
+  updateFreeShaTool();
+
   document.getElementById("tool-jwt-input")?.addEventListener("input", updateJwtTool);
 
   document.getElementById("btn-load-access-jwt")?.addEventListener("click", () => {
@@ -2490,19 +2863,43 @@ document.addEventListener("DOMContentLoaded", () => {
     updateJwtTool();
   });
 
-  document.querySelectorAll(".snip-ep-btn").forEach((btn) => {
+  document.querySelectorAll("[data-pkce-os]").forEach((btn) => {
     btn.addEventListener("click", () => {
-      document.querySelectorAll(".snip-ep-btn").forEach((b) => b.classList.remove("active"));
+      document.querySelectorAll("[data-pkce-os]").forEach((b) => b.classList.remove("active"));
       btn.classList.add("active");
-      appState.snippetEp = btn.dataset.ep;
-      renderSnippet();
+      renderPkceCli(btn.dataset.pkceOs);
     });
   });
-  document.getElementById("snippet-lang")?.addEventListener("change", renderSnippet);
-  document.getElementById("btn-sync-snippets")?.addEventListener("click", syncSnippetsFromActiveLab);
-  ["snip-client-id", "snip-client-secret", "snip-code", "snip-verifier", "snip-device-code", "snip-password", "snip-refresh", "snip-access"].forEach(
-    (id) => document.getElementById(id)?.addEventListener("input", renderSnippet)
-  );
+  renderPkceCli("linux");
+
+  document.querySelectorAll("[data-backend-os]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll("[data-backend-os]").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      renderBackendStartCmd(btn.dataset.backendOs);
+    });
+  });
+  renderBackendStartCmd("linux");
+
+  let autoScriptLang = "python";
+  document.querySelectorAll("[data-auto-lang]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll("[data-auto-lang]").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      autoScriptLang = btn.dataset.autoLang;
+      renderAutoTestScript(document.getElementById("auto-script-flow")?.value || "pkce", autoScriptLang);
+    });
+  });
+  document.getElementById("auto-script-flow")?.addEventListener("change", (e) => {
+    renderAutoTestScript(e.target.value, autoScriptLang);
+  });
+  renderAutoTestScript("pkce", "python");
+
+  document.getElementById("dbg-redir-a")?.addEventListener("input", updateRedirectComparator);
+  document.getElementById("dbg-redir-b")?.addEventListener("input", updateRedirectComparator);
+  document.getElementById("dbg-scope-in")?.addEventListener("input", updateScopeValidator);
+  document.getElementById("dbg-err-search")?.addEventListener("input", (e) => renderErrorDict(e.target.value));
+  renderErrorDict("");
 
 function validateStateComparison() {
   const sent = (document.getElementById("tool-state-sent")?.value || "").trim();
@@ -2745,15 +3142,6 @@ function renderCurlTool() {
   document.getElementById("tool-state-sent")?.addEventListener("input", validateStateComparison);
   document.getElementById("tool-state-recv")?.addEventListener("input", validateStateComparison);
 
-  loadCurlCustomEnv();
-  ["curl-flow", "curl-step", "curl-env", "curl-custom-auth", "curl-custom-res", "curl-custom-redir", "curl-cid", "curl-csec", "curl-code", "curl-pkce", "curl-refresh", "curl-access", "curl-state"].forEach(
-    (id) => document.getElementById(id)?.addEventListener("input", renderCurlTool)
-  );
-  ["curl-flow", "curl-step", "curl-env"].forEach(
-    (id) => document.getElementById(id)?.addEventListener("change", renderCurlTool)
-  );
-  renderCurlTool();
-
   document.getElementById("btn-dl-postman-col")?.addEventListener("click", () => {
     downloadJsonFile("oauth_lab.postman_collection.json", buildPostmanCollection());
   });
@@ -2773,6 +3161,7 @@ function renderCurlTool() {
   });
 
   ensureHttpBuilderMounted();
+  loadBuilderCustomEnv();
   loadStudentFromStorage();
   routeApp();
 });
@@ -2800,6 +3189,9 @@ const builderState = {
   flow: "pkce",
   endpoint: "authorize",
   env: "local",
+  customAuth: "http://172.29.81.80:8000",
+  customRes: "http://172.29.81.80:8001",
+  customRedir: "http://172.29.81.80:8000/callback",
   method: "GET",
   url: "http://127.0.0.1:8000/authorize",
   activeEditorTab: "params",
@@ -2814,6 +3206,37 @@ const builderState = {
   bodyRows: [],
   bodyJson: "",
 };
+
+function loadBuilderCustomEnv() {
+  try {
+    const raw = localStorage.getItem(CURL_ENV_STORAGE_KEY);
+    if (!raw) return;
+    const saved = JSON.parse(raw);
+    if (saved.env && ["local", "web", "custom"].includes(saved.env)) builderState.env = saved.env;
+    if (saved.authBase) builderState.customAuth = saved.authBase;
+    if (saved.resBase) builderState.customRes = saved.resBase;
+    if (saved.redir) builderState.customRedir = saved.redir;
+    builderState.url = getBuilderBaseUrl(builderState.endpoint, builderState.env);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function saveBuilderCustomEnv() {
+  try {
+    localStorage.setItem(
+      CURL_ENV_STORAGE_KEY,
+      JSON.stringify({
+        env: builderState.env,
+        authBase: builderState.customAuth,
+        resBase: builderState.customRes,
+        redir: builderState.customRedir,
+      })
+    );
+  } catch {
+    // ignore storage errors
+  }
+}
 
 function mapLabStepToBuilderEp(labId, stepNum) {
   const n = Number(stepNum) || 1;
@@ -2845,12 +3268,23 @@ function getBuilderBaseUrl(endpoint, env) {
   if (env === "web") {
     return `${window.location.origin}${appUrl(meta.path)}`;
   }
+  if (env === "custom") {
+    const base = cleanBaseUrl(meta.server === "resource" ? builderState.customRes : builderState.customAuth) ||
+      (meta.server === "resource" ? "http://172.29.81.80:8001" : "http://172.29.81.80:8000");
+    return `${base}/${meta.path}`;
+  }
   const host = meta.server === "resource" ? "http://127.0.0.1:8001" : "http://127.0.0.1:8000";
   return `${host}/${meta.path}`;
 }
 
 function getBuilderRedirectUri(env) {
   if (env === "web") return `${window.location.origin}${appUrl("callback")}`;
+  if (env === "custom") {
+    const r = (builderState.customRedir || "").trim();
+    if (r) return r;
+    const base = cleanBaseUrl(builderState.customAuth) || "http://172.29.81.80:8000";
+    return `${base}/callback`;
+  }
   return "http://127.0.0.1:8000/callback";
 }
 
@@ -3016,6 +3450,24 @@ function ensureHttpBuilderMounted() {
 }
 
 function activateToolTab(toolName) {
+  document.getElementById("btn-dl-postman-col")?.addEventListener("click", () => {
+    downloadJsonFile("oauth_lab.postman_collection.json", buildPostmanCollection());
+  });
+  document.getElementById("btn-dl-postman-env")?.addEventListener("click", () => {
+    downloadJsonFile("oauth_lab.postman_environment.json", buildPostmanEnvironment());
+  });
+
+  document.getElementById("guide-drawer-close")?.addEventListener("click", closeGuideDrawer);
+  document.getElementById("guide-drawer-backdrop")?.addEventListener("click", (e) => {
+    if (e.target.id === "guide-drawer-backdrop") closeGuideDrawer();
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      closeGuideDrawer();
+      closeOAuthModal();
+    }
+  });
+
   ensureHttpBuilderMounted();
   document.querySelectorAll("#tab-tools .tool-pill").forEach((p) => {
     p.classList.toggle("active", p.dataset.tool === toolName);
@@ -3087,22 +3539,67 @@ function generateBuilderExports() {
   const method = builderState.method || "GET";
   const bodyRows = builderState.bodyRows.filter((r) => r.enabled && r.key.trim());
 
-  // 1. cURL
+  // 1. cURL (Linux / macOS)
   const curlLines = [`curl -X ${method} "${fullUrl}"`];
   headers.forEach((h) => {
     curlLines.push(`  -H "${h.key}: ${h.value}"`);
   });
+  let bodyType = "";
+  let bodyCopy = "";
   if (method !== "GET" && builderState.bodyMode === "urlencoded") {
+    bodyType = "application/x-www-form-urlencoded";
+    const bp = new URLSearchParams();
     bodyRows.forEach((r) => {
+      bp.set(r.key.trim(), r.value || "");
       curlLines.push(`  --data-urlencode "${r.key.trim()}=${r.value || ""}"`);
     });
+    bodyCopy = bp.toString();
   } else if (method !== "GET" && builderState.bodyMode === "json" && builderState.bodyJson.trim()) {
-    const single = builderState.bodyJson.trim().replace(/\n/g, " ").replace(/'/g, "'\\''");
+    bodyType = "application/json";
+    bodyCopy = builderState.bodyJson.trim();
+    const single = bodyCopy.replace(/\n/g, " ").replace(/'/g, "'\\''");
     curlLines.push(`  -d '${single}'`);
   }
   const curlStr = curlLines.join(" \\\n");
 
-  // 2. Postman 4-line guide
+  // 2. PowerShell (Windows) - Invoke-RestMethod & curl.exe con backtick
+  const psLines = [];
+  if (headers.length) {
+    psLines.push("$headers = @{");
+    headers.forEach((h) => {
+      psLines.push(`  "${h.key}" = "${String(h.value).replace(/"/g, '`"')}"`);
+    });
+    psLines.push("}");
+  }
+  if (method !== "GET" && builderState.bodyMode === "urlencoded" && bodyRows.length) {
+    psLines.push("$body = @{");
+    bodyRows.forEach((r) => {
+      psLines.push(`  "${r.key.trim()}" = "${String(r.value || "").replace(/"/g, '`"')}"`);
+    });
+    psLines.push("}");
+    psLines.push(`Invoke-RestMethod -Method Post -Uri "${fullUrl}" ${headers.length ? "-Headers $headers " : ""}-Body $body`);
+  } else if (method !== "GET" && builderState.bodyMode === "json" && bodyCopy) {
+    psLines.push(`$body = @'\n${bodyCopy}\n'@`);
+    psLines.push(`Invoke-RestMethod -Method Post -Uri "${fullUrl}" ${headers.length ? "-Headers $headers " : ""}-ContentType "application/json" -Body $body`);
+  } else {
+    psLines.push(`Invoke-RestMethod -Method ${method === "GET" ? "Get" : "Post"} -Uri "${fullUrl}"${headers.length ? " -Headers $headers" : ""}`);
+  }
+  const psStr = psLines.join("\n");
+
+  // 3. CMD (Windows) - una sola línea
+  const cmdParts = [`curl.exe -X ${method} "${fullUrl}"`];
+  headers.forEach((h) => {
+    cmdParts.push(`-H "${h.key}: ${h.value}"`);
+  });
+  if (method !== "GET" && builderState.bodyMode === "urlencoded" && bodyCopy) {
+    cmdParts.push(`-d "${bodyCopy}"`);
+  } else if (method !== "GET" && builderState.bodyMode === "json" && bodyCopy) {
+    const escaped = bodyCopy.replace(/\n/g, " ").replace(/"/g, '\\"');
+    cmdParts.push(`-d "${escaped}"`);
+  }
+  const cmdStr = cmdParts.join(" ");
+
+  // 4. Postman 4-line guide
   let pmAuth = "Type: No Auth";
   if (builderState.authType === "bearer") pmAuth = "Type: Bearer Token → pega solo el JWT (ej. eyJ...) sin escribir 'Bearer'";
   else if (builderState.authType === "basic") pmAuth = `Type: Basic Auth → Username: ${builderState.basicUser || "<client_id>"} | Password: ${builderState.basicPass ? "••••••" : "<secret>"}`;
@@ -3119,7 +3616,7 @@ function generateBuilderExports() {
   }
   const pmHeaders = headers.length ? headers.map((h) => `${h.key}: ${h.value}`).join(" | ") : "Ninguno adicional";
 
-  // 3. Python requests
+  // 5. Python requests
   const pyLines = ["import requests", ""];
   const fn = method.toLowerCase();
   const hdrObj = {};
@@ -3147,21 +3644,65 @@ function generateBuilderExports() {
   pyLines.push("print(resp.status_code, resp.text)");
   const pyStr = pyLines.join("\n");
 
-  return { fullUrl, curlStr, pmAuth, pmHeaders, pmBody, pmBodyCopy, pyStr };
+  const cleanBearer = (builderState.bearerToken || "").trim().replace(/^Bearer\s+/i, "");
+
+  return { fullUrl, method, bodyType, bodyCopy, cleanBearer, curlStr, psStr, cmdStr, pmAuth, pmHeaders, pmBody, pmBodyCopy, pyStr };
 }
 
 function updateBuilderOutputOnly() {
   const outEl = document.getElementById("builder-export-area");
-  if (!outEl) return;
+  const directEl = document.getElementById("builder-direct-url-box");
   const ex = generateBuilderExports();
+
+  if (directEl) {
+    const mCls = ex.method === "GET" ? "ch-res" : "ch-back";
+    const openBtn = ex.method === "GET" ? `<a class="btn btn-primary btn-sm" href="${escapeHtml(ex.fullUrl)}" target="_blank" rel="noopener">Abrir en nueva pestaña ↗</a>` : "";
+    const postBodyHtml = ex.method === "POST" && ex.bodyCopy
+      ? `<div class="direct-sub-block"><div class="field-head"><span class="sub-label" style="margin:0">Body listo para copiar (<code>${escapeHtml(ex.bodyType)}</code>)</span><button class="btn-copy" type="button" ${registerCopy(ex.bodyCopy)}>Copiar Body</button></div><pre class="direct-url-pre">${escapeHtml(ex.bodyCopy)}</pre></div>`
+      : "";
+    const isApi = builderState.endpoint === "profile" || builderState.endpoint === "products";
+    const apiHdrHtml = isApi
+      ? `<div class="direct-sub-block"><div class="field-head"><span class="sub-label" style="margin:0">Header Authorization</span><button class="btn-copy" type="button" ${registerCopy(`Authorization: Bearer ${ex.cleanBearer || "<ACCESS_TOKEN>"}`)}>Copiar Header</button></div><pre class="direct-url-pre">${escapeHtml(`Authorization: Bearer ${ex.cleanBearer || "<ACCESS_TOKEN>"}`)}</pre></div>` +
+        `<div class="direct-sub-block"><div class="field-head"><span class="sub-label" style="margin:0">Token solo (para Postman → Auth Type: Bearer Token)</span><button class="btn-copy" type="button" ${registerCopy(ex.cleanBearer || "<ACCESS_TOKEN>")}>Copiar Token</button></div><pre class="direct-url-pre">${escapeHtml(ex.cleanBearer || "<ACCESS_TOKEN>")}</pre></div>`
+      : "";
+    directEl.innerHTML = `
+      <div class="field-head" style="margin-bottom:0.45rem">
+        <div class="inline-row" style="margin:0;gap:0.45rem">
+          <span class="ch-badge ${mCls}">${escapeHtml(ex.method)}</span>
+          <span class="sub-label" style="margin:0">URL directa (Navegador / Postman)</span>
+        </div>
+        <div class="inline-row" style="margin:0;gap:0.4rem">
+          <button class="btn-copy" type="button" ${registerCopy(ex.fullUrl)}>Copiar URL</button>
+          ${openBtn}
+        </div>
+      </div>
+      <pre class="direct-url-pre">${escapeHtml(ex.fullUrl)}</pre>
+      ${postBodyHtml}${apiHdrHtml}`;
+  }
+
+  if (!outEl) return;
   let contentHtml = "";
   if (builderState.activeExportTab === "curl") {
     contentHtml = `
       <div class="field-head">
-        <span class="sub-label" style="margin:0">Comando cURL listo para terminal</span>
+        <span class="sub-label" style="margin:0"><span class="os-badge os-linux">LINUX / MAC</span> cURL</span>
         <button class="btn-copy" type="button" ${registerCopy(ex.curlStr)}>Copiar cURL</button>
       </div>
       <pre>${escapeHtml(ex.curlStr)}</pre>`;
+  } else if (builderState.activeExportTab === "ps") {
+    contentHtml = `
+      <div class="field-head">
+        <span class="sub-label" style="margin:0"><span class="os-badge os-win">WINDOWS</span> PowerShell (Invoke-RestMethod)</span>
+        <button class="btn-copy" type="button" ${registerCopy(ex.psStr)}>Copiar PowerShell</button>
+      </div>
+      <pre>${escapeHtml(ex.psStr)}</pre>`;
+  } else if (builderState.activeExportTab === "cmd") {
+    contentHtml = `
+      <div class="field-head">
+        <span class="sub-label" style="margin:0"><span class="os-badge os-win">WINDOWS</span> CMD (una línea)</span>
+        <button class="btn-copy" type="button" ${registerCopy(ex.cmdStr)}>Copiar CMD</button>
+      </div>
+      <pre>${escapeHtml(ex.cmdStr)}</pre>`;
   } else if (builderState.activeExportTab === "postman") {
     contentHtml = `
       <div class="pm-guide-box">
@@ -3177,7 +3718,7 @@ function updateBuilderOutputOnly() {
   } else {
     contentHtml = `
       <div class="field-head">
-        <span class="sub-label" style="margin:0">Python (requests)</span>
+        <span class="sub-label" style="margin:0"><span class="os-badge os-py">PYTHON</span> requests</span>
         <button class="btn-copy" type="button" ${registerCopy(ex.pyStr)}>Copiar Python</button>
       </div>
       <pre>${escapeHtml(ex.pyStr)}</pre>`;
@@ -3280,7 +3821,16 @@ function renderHttpBuilder() {
         <select id="b-env">
           <option value="local" ${builderState.env === "local" ? "selected" : ""}>Local (:8000 / :8001)</option>
           <option value="web" ${builderState.env === "web" ? "selected" : ""}>Web (GitHub Pages)</option>
+          <option value="custom" ${builderState.env === "custom" ? "selected" : ""}>Personalizado (URLs manuales)</option>
         </select>
+      </div>
+    </div>
+
+    <div id="b-custom-env-box" class="custom-env-box ${builderState.env === "custom" ? "" : "hidden"}">
+      <div class="form-grid-3" style="margin-bottom:0">
+        <div><label for="b-custom-auth">Auth Server Base URL</label><input id="b-custom-auth" type="text" value="${escapeHtml(builderState.customAuth)}" placeholder="http://172.29.81.80:8000" /></div>
+        <div><label for="b-custom-res">Resource Server Base URL</label><input id="b-custom-res" type="text" value="${escapeHtml(builderState.customRes)}" placeholder="http://172.29.81.80:8001" /></div>
+        <div><label for="b-custom-redir">redirect_uri</label><input id="b-custom-redir" type="text" value="${escapeHtml(builderState.customRedir)}" placeholder="http://172.29.81.80:8000/callback" /></div>
       </div>
     </div>
 
@@ -3310,10 +3860,13 @@ function renderHttpBuilder() {
       </div>
 
       <div class="builder-pane">
+        <div id="builder-direct-url-box" class="direct-url-box"></div>
         <div class="builder-tabs" role="tablist">
-          <button class="builder-tab ${builderState.activeExportTab === "curl" ? "active" : ""}" type="button" data-b-xtab="curl">cURL</button>
+          <button class="builder-tab ${builderState.activeExportTab === "curl" ? "active" : ""}" type="button" data-b-xtab="curl">cURL (Linux/Mac)</button>
+          <button class="builder-tab ${builderState.activeExportTab === "ps" ? "active" : ""}" type="button" data-b-xtab="ps">PowerShell</button>
+          <button class="builder-tab ${builderState.activeExportTab === "cmd" ? "active" : ""}" type="button" data-b-xtab="cmd">CMD</button>
+          <button class="builder-tab ${builderState.activeExportTab === "python" ? "active" : ""}" type="button" data-b-xtab="python">Python</button>
           <button class="builder-tab ${builderState.activeExportTab === "postman" ? "active" : ""}" type="button" data-b-xtab="postman">Para Postman</button>
-          <button class="builder-tab ${builderState.activeExportTab === "python" ? "active" : ""}" type="button" data-b-xtab="python">Python (requests)</button>
         </div>
         <div id="builder-export-area" class="builder-export-area"></div>
       </div>
@@ -3332,7 +3885,9 @@ function bindBuilderEvents(panel) {
     applyHttpBuilderPreset(builderState.flow, e.target.value, false);
   });
   panel.querySelector("#b-env")?.addEventListener("change", (e) => {
-    builderState.env = e.target.value === "web" ? "web" : "local";
+    const val = e.target.value;
+    builderState.env = val === "web" ? "web" : val === "custom" ? "custom" : "local";
+    saveBuilderCustomEnv();
     builderState.url = getBuilderBaseUrl(builderState.endpoint, builderState.env);
     builderState.params.forEach((p) => {
       if (p.key === "redirect_uri") p.value = getBuilderRedirectUri(builderState.env);
@@ -3342,6 +3897,27 @@ function bindBuilderEvents(panel) {
     });
     renderHttpBuilder();
   });
+  const onCustomEnvInput = () => {
+    builderState.customAuth = panel.querySelector("#b-custom-auth")?.value || "";
+    builderState.customRes = panel.querySelector("#b-custom-res")?.value || "";
+    builderState.customRedir = panel.querySelector("#b-custom-redir")?.value || "";
+    saveBuilderCustomEnv();
+    if (builderState.env === "custom") {
+      builderState.url = getBuilderBaseUrl(builderState.endpoint, "custom");
+      const urlInput = panel.querySelector("#b-url");
+      if (urlInput) urlInput.value = builderState.url;
+      builderState.params.forEach((p) => {
+        if (p.key === "redirect_uri") p.value = getBuilderRedirectUri("custom");
+      });
+      builderState.bodyRows.forEach((r) => {
+        if (r.key === "redirect_uri") r.value = getBuilderRedirectUri("custom");
+      });
+      updateBuilderOutputOnly();
+    }
+  };
+  panel.querySelector("#b-custom-auth")?.addEventListener("input", onCustomEnvInput);
+  panel.querySelector("#b-custom-res")?.addEventListener("input", onCustomEnvInput);
+  panel.querySelector("#b-custom-redir")?.addEventListener("input", onCustomEnvInput);
   panel.querySelector("#b-method")?.addEventListener("change", (e) => {
     builderState.method = e.target.value;
     renderHttpBuilder();

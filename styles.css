@@ -1172,3 +1172,143 @@ input:focus, textarea:focus, select:focus {
   padding: 0.75rem 0.85rem;
   margin-bottom: 0.85rem;
 }
+
+/* ---------- 6 Herramientas organizadas ---------- */
+.tools-nav {
+  display: flex;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  gap: 0.45rem;
+  padding-bottom: 0.35rem;
+  margin-bottom: 1rem;
+  scrollbar-width: thin;
+}
+.tool-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.tool-ico {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+}
+
+.tool-subcard {
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 0.85rem 0.95rem;
+  margin-top: 0.85rem;
+}
+.tool-divider {
+  border: 0;
+  border-top: 1px solid var(--border);
+  margin: 1.25rem 0;
+}
+.tool-sec-title {
+  font-size: 0.96rem;
+  margin: 0 0 0.65rem;
+}
+
+.os-switch {
+  display: inline-flex;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+}
+.os-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 600;
+  padding: 0.3rem 0.6rem;
+  border-radius: 7px;
+  cursor: pointer;
+}
+.os-btn.active {
+  border-color: var(--accent);
+  color: var(--text);
+  background: var(--accent-soft);
+}
+.os-badge {
+  display: inline-block;
+  font-family: "JetBrains Mono", monospace;
+  font-size: 0.66rem;
+  font-weight: 700;
+  padding: 0.1rem 0.38rem;
+  border-radius: 4px;
+  letter-spacing: 0.03em;
+}
+.os-linux { background: var(--amber-soft); color: var(--amber); }
+.os-win { background: var(--accent-soft); color: var(--accent); }
+.os-py { background: var(--green-soft); color: var(--green); }
+
+.cmd-row {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 0.5rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.45rem 0.6rem;
+  margin-bottom: 0.45rem;
+}
+.cmd-code {
+  font-family: "JetBrains Mono", monospace;
+  font-size: 0.76rem;
+  overflow-x: auto;
+  white-space: nowrap;
+  color: var(--code-text);
+}
+
+.jwt-summary-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+  gap: 0.55rem;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 0.65rem 0.8rem;
+  margin-top: 0.75rem;
+}
+.jwt-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+.jwt-stat-k {
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.json-pre {
+  color: var(--code-text);
+  max-height: 300px;
+  overflow: auto;
+}
+
+.dbg-diff-out {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.6rem 0.75rem;
+  margin-top: 0.65rem;
+  font-size: 0.82rem;
+  overflow-wrap: anywhere;
+}
+.diff-bad {
+  background: var(--red-soft);
+  color: var(--red);
+  font-weight: 700;
+  padding: 0 0.25rem;
+  border-radius: 4px;
+  text-decoration: underline;
+}
