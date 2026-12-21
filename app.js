@@ -442,13 +442,187 @@ window.clearStudentFromModal = function () {
 
 function closeOAuthModal() {
   document.getElementById("oauth-modal")?.classList.add("hidden");
+  document.querySelector("#oauth-modal .modal-card")?.classList.remove("modal-card-wide");
 }
 
-function openOAuthModal(title, htmlContent) {
+function openOAuthModal(title, htmlContent, wide = false) {
   document.getElementById("modal-title").textContent = title;
   document.getElementById("modal-body").innerHTML = htmlContent;
+  const card = document.querySelector("#oauth-modal .modal-card");
+  if (card) card.classList.toggle("modal-card-wide", Boolean(wide));
   document.getElementById("oauth-modal").classList.remove("hidden");
 }
+
+const LAB_TO_GUIDE_MAP = {
+  lab2: "pkce",
+  lab1: "authcode",
+  lab3: "m2m",
+  lab6: "device",
+  lab4: "implicit",
+  lab5: "ropc",
+};
+
+const LAB_MISSIONS = {
+  lab2: {
+    goal: "Consigue un access_token usando PKCE (S256), renueva la sesión con POST /refresh y consulta /api/profile y /api/products.",
+    prereqs: "Tener configurado tu estudiante arriba (correo institucional y código único) y usar Herramientas → Generador PKCE / SHA-256 si lo necesitas.",
+    checklist: [
+      { label: "Generar y validar el par PKCE (S256)", key: "pkceDone" },
+      { label: "Construir y enviar GET /authorize", key: "authReqDone" },
+      { label: "Iniciar sesión y copiar el code en /callback", key: "callbackDone" },
+      { label: "Canjear el code + code_verifier en POST /token", key: "tokenDone" },
+      { label: "Renovar el token en POST /refresh y consultar la API", key: "refreshDone" },
+    ],
+    success: "Recibir 200 OK en POST /token, POST /refresh, GET /api/profile y GET /api/products.",
+  },
+  lab1: {
+    goal: "Obtén un access_token mediante Authorization Code tradicional (cliente confidencial) y consume la API protegida.",
+    prereqs: "Tener configurado tu estudiante arriba y conocer las credenciales del cliente confidencial.",
+    checklist: [
+      { label: "Construir y enviar GET /authorize", key: "authReqDone" },
+      { label: "Autenticarte en /authorize y copiar el code en /callback", key: "callbackDone" },
+      { label: "Intercambiar el code + client_secret en POST /token", key: "tokenDone" },
+      { label: "Consultar /api/profile y /api/products con Bearer token", key: "apiDone" },
+    ],
+    success: "Recibir 200 OK en POST /token (con refresh_token) y 200 OK en /api/profile y /api/products.",
+  },
+  lab3: {
+    goal: "Autentica un servicio máquina a máquina (M2M) en POST /token y consume /api/products sin usuario final.",
+    prereqs: "No requiere usuario ni /authorize; solo las credenciales del cliente confidencial M2M.",
+    checklist: [
+      { label: "Enviar grant_type=client_credentials en POST /token", key: "tokenDone" },
+      { label: "Verificar que la respuesta NO incluye refresh_token", key: "tokenDone" },
+      { label: "Consultar GET /api/products (200) y comprobar 403 en /api/profile", key: "apiDone" },
+    ],
+    success: "Recibir 200 OK en /api/products y comprobar el rechazo 403 Forbidden en /api/profile.",
+  },
+  lab6: {
+    goal: "Autoriza un dispositivo sin navegador (RFC 8628) mediante /device/code, aprobación en /device y polling en /token.",
+    prereqs: "Tener configurado tu estudiante arriba para aprobar el user_code en /device.",
+    checklist: [
+      { label: "Solicitar device_code y user_code en POST /device/code", key: "deviceCodeDone" },
+      { label: "Aprobar (o denegar) el user_code en /device", key: "deviceVerifyDone" },
+      { label: "Hacer polling en POST /token respetando el interval", key: "tokenDone" },
+      { label: "Consumir /api/profile y /api/products", key: "apiDone" },
+    ],
+    success: "Observar authorization_pending antes de aprobar, y recibir 200 OK tras la aprobación.",
+  },
+  lab4: {
+    goal: "Comprueba cómo funciona el flujo Implicit (Deprecated) exponiendo el access_token en el fragmento # de la URL.",
+    prereqs: "Tener configurado tu estudiante arriba.",
+    checklist: [
+      { label: "Enviar GET /authorize con response_type=token", key: "authReqDone" },
+      { label: "Autenticarte y leer el token desde #access_token=... en /callback", key: "callbackDone" },
+      { label: "Usar el token manualmente en /api/profile", key: "apiDone" },
+    ],
+    success: "Extraer el access_token del fragmento # sin pasar por POST /token y obtener 200 OK en /api/profile.",
+  },
+  lab5: {
+    goal: "Simula el flujo Resource Owner Password (Deprecated) enviando usuario y contraseña directo a POST /token.",
+    prereqs: "Tener configurado tu estudiante arriba y su hash SHA-256.",
+    checklist: [
+      { label: "Entregar username y password directamente al cliente", key: "credsDone" },
+      { label: "Enviar grant_type=password en POST /token", key: "tokenDone" },
+      { label: "Consumir /api/profile y /api/products con el access_token", key: "apiDone" },
+    ],
+    success: "Obtener 200 OK en POST /token y 200 OK en /api/profile.",
+  },
+};
+
+const SEEN_MISSIONS_KEY = "oauth_lab_seen_missions";
+
+function hasSeenMission(labId) {
+  try {
+    const raw = localStorage.getItem(SEEN_MISSIONS_KEY);
+    const list = raw ? JSON.parse(raw) : [];
+    return Array.isArray(list) && list.includes(labId);
+  } catch {
+    return false;
+  }
+}
+
+window.acknowledgeMission = function (labId) {
+  try {
+    const raw = localStorage.getItem(SEEN_MISSIONS_KEY);
+    const list = raw ? JSON.parse(raw) : [];
+    if (Array.isArray(list) && !list.includes(labId)) {
+      list.push(labId);
+      localStorage.setItem(SEEN_MISSIONS_KEY, JSON.stringify(list));
+    }
+  } catch {
+    // Ignorar
+  }
+  closeOAuthModal();
+};
+
+window.openMissionModal = function (labId) {
+  const def = LAB_DEFS[labId];
+  const m = LAB_MISSIONS[labId];
+  const st = appState.labs[labId] || {};
+  if (!def || !m) return;
+
+  const listHtml = m.checklist
+    .map((item) => {
+      const done = Boolean(st[item.key]);
+      return `<li><span class="${done ? "mission-check-done" : "muted"}">${done ? "✓" : "○"}</span><span>${escapeHtml(item.label)}</span></li>`;
+    })
+    .join("");
+
+  openOAuthModal(
+    `Misión del reto — ${def.title}`,
+    `
+      <div class="modal-meta">
+        <div><strong>Objetivo:</strong> ${escapeHtml(m.goal)}</div>
+      </div>
+      <p style="font-size:0.86rem;margin:0 0 0.75rem"><strong>Antes de empezar:</strong> ${escapeHtml(m.prereqs)}</p>
+      <h4 class="sub-label">Checklist del reto</h4>
+      <ul class="mission-checklist">${listHtml}</ul>
+      <p style="font-size:0.84rem;margin:0 0 1rem"><strong>Condición de éxito:</strong> ${escapeHtml(m.success)}</p>
+      <button class="btn btn-primary" style="width:100%" type="button" onclick="acknowledgeMission('${labId}')">Entendido, empezar reto</button>
+    `
+  );
+};
+
+window.openGuideModal = function (labId) {
+  if (!window.OAuthGuides) return;
+  const guideId = LAB_TO_GUIDE_MAP[labId] || "pkce";
+  const g = window.OAuthGuides.GUIDES[guideId];
+  if (!g) return;
+
+  const envRows = g.envTable
+    .map(([k, v]) => `<tr><td><code>${escapeHtml(k)}</code></td><td class="val-cell">${escapeHtml(v)}</td></tr>`)
+    .join("");
+  const svgDiagram = window.OAuthGuides.buildSequenceSvg(g.actors, g.seqSteps);
+
+  openOAuthModal(
+    `Guía — ${g.title}`,
+    `
+      <p style="font-size:0.88rem;margin-top:0">${escapeHtml(g.summary)}</p>
+      <h4 class="sub-label">Diagrama de secuencia</h4>
+      ${svgDiagram}
+      <h4 class="sub-label" style="margin-top:1rem">Parámetros clave</h4>
+      <table class="data-table"><tbody>${envRows}</tbody></table>
+      <div class="field-group">
+        <div class="field-head"><span class="sub-label" style="margin:0">cURL</span><button class="btn-copy" type="button" onclick='copyText(${JSON.stringify(g.curl)}, this)'>Copiar</button></div>
+        <pre>${escapeHtml(g.curl)}</pre>
+      </div>
+      <div class="field-group">
+        <div class="field-head"><span class="sub-label" style="margin:0">Postman (backend_local/)</span><button class="btn-copy" type="button" onclick='copyText(${JSON.stringify(g.postman)}, this)'>Copiar</button></div>
+        <pre>${escapeHtml(g.postman)}</pre>
+      </div>
+      <div class="field-group">
+        <div class="field-head"><span class="sub-label" style="margin:0">Python (requests)</span><button class="btn-copy" type="button" onclick='copyText(${JSON.stringify(g.python)}, this)'>Copiar</button></div>
+        <pre>${escapeHtml(g.python)}</pre>
+      </div>
+      <h4 class="sub-label" style="margin-top:1rem">Errores comunes</h4>
+      <ul class="clean-list">${g.pitfalls.map((p) => `<li>${escapeHtml(p)}</li>`).join("")}</ul>
+      <div class="inline-row" style="margin-top:1rem;margin-bottom:0">
+        <a class="btn btn-secondary btn-sm" href="${escapeHtml(appUrl("guias"))}" onclick="closeOAuthModal()">Abrir en pestaña Guías ↗</a>
+      </div>
+    `,
+    true
+  );
+};
 
 /* ---------- Enrutador real ---------- */
 function parseCurrentRoute() {
@@ -1710,6 +1884,9 @@ window.openLab = function (labId) {
   appState.showPostmanBox = false;
   saveLabState();
   routeApp();
+  if (!hasSeenMission(labId)) {
+    openMissionModal(labId);
+  }
 };
 
 window.backToLabsGrid = function () {
@@ -1814,11 +1991,25 @@ function renderLabDetail() {
   container.innerHTML = `
     <div class="lab-detail-header">
       <div class="lab-detail-title">
-        <button class="btn btn-secondary btn-sm" type="button" onclick="backToLabsGrid()">← Volver</button>
+        <button class="btn btn-secondary btn-sm" type="button" onclick="backToLabsGrid()">← Volver a Labs</button>
         <h2>${escapeHtml(def.title)}</h2>
         <span class="badge ${def.badge.cls}">${escapeHtml(def.badge.text)}</span>
       </div>
-      <button class="btn btn-secondary btn-sm" type="button" onclick="resetLab('${labId}')">Reiniciar</button>
+      <div class="lab-header-actions">
+        <button class="btn btn-secondary btn-sm btn-icon-text" type="button" onclick="openMissionModal('${labId}')">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>
+          Instrucciones
+        </button>
+        <button class="btn btn-secondary btn-sm btn-icon-text" type="button" onclick="openGuideModal('${labId}')">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+          Guía
+        </button>
+        <button class="btn btn-secondary btn-sm btn-icon-text" type="button" onclick="toggleLabHintsDrawer()">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18h6"/><path d="M10 22h4"/><path d="M15.09 14c.18-.98.65-1.74 1.41-2.5A4.65 4.65 0 0 0 18 8 6 6 0 0 0 6 8c0 1 .23 2.23 1.5 3.5A4.61 4.61 0 0 1 8.91 14"/></svg>
+          ${appState.labHintsOpen ? "Ocultar Pistas" : "Pistas"}
+        </button>
+        <button class="btn btn-secondary btn-sm" type="button" onclick="resetLab('${labId}')">Reiniciar</button>
+      </div>
     </div>
 
     <div class="lab-columns">
@@ -1832,9 +2023,6 @@ function renderLabDetail() {
       </section>
     </div>
 
-    <div class="hints-bar">
-      <button class="btn btn-secondary btn-sm" type="button" onclick="toggleLabHintsDrawer()">${appState.labHintsOpen ? "Ocultar Pistas" : "Pistas"}</button>
-    </div>
     ${hintsContent}
   `;
 }
